@@ -172,6 +172,8 @@ uniform sampler2D uDisp0, uDisp1, uDisp2;           // the capillary cascade is 
 uniform sampler2D uSlope0, uSlope1, uSlope2, uSlope3;
 uniform vec4 uLength;
 uniform vec2 uWaveDamp;    // depth where long swell fully exists, chop strength in shallows
+uniform vec2 uHarborCenter;
+float harborExposure(vec2 xz) { return smoothstep(24.0, 76.0, distance(xz, uHarborCenter)); }
 uniform vec4 uImpact[8];      // x, z, age (s), amplitude (m); amplitude 0 = free slot
 uniform float uImpactSize[8]; // splash radius (m)
 ${SHORE_GLSL}
@@ -304,6 +306,7 @@ vec3 waterDisplacement(vec2 xz, vec3 lod) {
          + textureLod(uDisp1, xz / uLength.y, max(lod.y, 0.0)).xyz * damp.y
          + textureLod(uDisp2, xz / uLength.z, max(lod.z, 0.0)).xyz * damp.z;
   d += shoreWaves(xz, sh, exp2(lod.x - 1.0) * uLength.x / N_TEX).disp;
+  d *= mix(0.16, 1.0, harborExposure(xz));
   // rings at their world position; cell size back from the finest lod
   d.y += impactWaves(xz + d.xz, 2.0 * N_TEX / (exp2(lod.z - 1.0) * uLength.z)).x;
   return d;
@@ -368,6 +371,7 @@ uniform mat4 uReflMatrix;
 uniform samplerCube uSkyCube;
 uniform float uSkyMaxLod;
 uniform sampler2D uFoamTex;
+uniform vec4 uBoatWake;
 uniform sampler2DShadow uShadowMap;
 uniform mat4 uShadowMatrix;
 uniform float uShadowBias;  // depth units
@@ -442,9 +446,12 @@ void main() {
   vec2 fwXZ = fwidth(vXZ);
   Shore shore = shoreWaves(vXZ, sh, max(fwXZ.x, fwXZ.y));
   vec3 imp = impactWaves(vWorld.xz, 2.0 / max(max(fwXZ.x, fwXZ.y), 1e-3));
-  vec2 slope = s0.xy + s1.xy + s2.xy + s3.xy + shore.slope + imp.yz;
+  float exposure = harborExposure(vXZ);
+  float shelter = mix(0.16, 1.0, exposure);
+  vec2 slope = (s0.xy + s1.xy + s2.xy + s3.xy + shore.slope) * shelter + imp.yz;
   vec2 variance = max(s0.zw - s0.xy * s0.xy, 0.0) + max(s1.zw - s1.xy * s1.xy, 0.0)
                 + max(s2.zw - s2.xy * s2.xy, 0.0) + max(s3.zw - s3.xy * s3.xy, 0.0);
+  variance *= shelter * shelter;
   vec3 Nrm = normalize(vec3(-slope.x, 1.0, -slope.y));
   // the normal's tilt as a screen offset: project a small world step along it
   vec3 vp = (viewMatrix * vec4(vWorld, 1.0)).xyz;
@@ -465,6 +472,16 @@ void main() {
   float t0 = texture(uDisp0, vXZ / uLength.x).w, t1 = texture(uDisp1, vXZ / uLength.y).w, t2 = texture(uDisp2, vXZ / uLength.z).w;
   float jac = mix(1.0, t0, damp.x) + mix(1.0, t1, damp.y) + mix(1.0, t2, damp.z) - 2.0;
   float foam = clamp((uFoam.x - jac) * uFoam.y, 0.0, 1.0);
+  if (uBoatWake.w > 0.015) {
+    vec2 aft = vec2(sin(uBoatWake.z), cos(uBoatWake.z));
+    vec2 delta = vXZ - uBoatWake.xy;
+    float along = dot(delta, aft), side = abs(dot(delta, vec2(aft.y, -aft.x)));
+    float reach = 6.0 + 22.0 * uBoatWake.w;
+    float ridge = abs(side - (0.55 + max(0.0, along + 2.0) * 0.27));
+    float crest = (1.0 - smoothstep(0.12, 1.05, ridge)) * smoothstep(-3.5, -1.5, along);
+    float wash = (1.0 - smoothstep(0.2, 1.7, side)) * smoothstep(2.5, 4.2, along);
+    foam = max(foam, max(crest, wash) * (1.0-smoothstep(3.0,reach,along)) * uBoatWake.w);
+  }
 
   // --- seen from below: Snell's window + total internal reflection ---------------
   // (the camera->surface water column is fogged later by the underwater pass)
@@ -518,7 +535,7 @@ void main() {
   ruv = mix(uv, ruv, keep);
   thick = mix(thick, max(rDepth - waterDepth, 0.0) / viewCos, keep);
   vec3 refracted = textureLod(uSceneColor, ruv, 0.0).rgb;
-  vec3 T = exp(-uAbsorption * thick);
+  vec3 T = exp(-uAbsorption * thick * mix(0.24, 1.0, exposure));
 
   // shoreline contact foam where the water gets thin (in the shallows only: around
   // floating props it would be a white frill). Vertical thickness, so it doesn't change
@@ -577,6 +594,7 @@ void main() {
   // little (the bed and its caustics soften, the colour goes sandy-green), never white:
   // bubbles are the foam layer's job. The thin wash over the beach settles clear again.
   float turb = clamp(shore.residual * 0.8 + shoreFoam * 0.6, 0.0, 1.0) * smoothstep(5.0, 1.0, depthBelow) * smoothstep(0.1, 0.8, vth);
+  turb *= exposure;
   if (turb > 0.0) {
     turb *= 0.6 + 0.4 * vnoise(vXZ * 0.08 - shore.dir * uTime * 0.3);
     float ext = 0.7 * turb;
@@ -750,6 +768,8 @@ export class OceanSurface {
       uSkyCube: { value: sky.cube },
       uSkyMaxLod: { value: Math.log2(sky.cubeSize) },
       uFoamTex: { value: null },
+      uHarborCenter: { value: new THREE.Vector2() },
+      uBoatWake: { value: new THREE.Vector4(0,0,0,0) },
       uShadowMap: { value: null },
       uShadowMatrix: { value: new THREE.Matrix4() },
       uShadowBias: { value: 1e-5 },

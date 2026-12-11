@@ -16,6 +16,8 @@ import { WaterQuery } from './water/WaterQuery.js';
 import { UnderwaterPass } from './water/UnderwaterPass.js';
 import { Spray } from './water/Spray.js';
 import { MarineSnow } from './water/MarineSnow.js';
+import { MarineLife } from './scene/marineLife.js';
+import { Voyage } from './scene/voyage.js';
 import { Floaters } from './scene/floaters.js';
 import { FLOATER_KINDS } from './scene/floaterMeshes.js';
 import { FloaterShadow } from './scene/floaterShadow.js';
@@ -167,7 +169,20 @@ function setSun(elevation, azimuth) {
   fSun?.controllers.forEach((c) => c.updateDisplay());
   applySun();
 }
+const underwaterAzimuth = 205;
+const reefBearing = Math.PI * 1.5 - THREE.MathUtils.degToRad(underwaterAzimuth) + 0.3;
+const reefOut = new THREE.Vector2(Math.cos(reefBearing), Math.sin(reefBearing));
+let reefDistance = 200;
+while (reefDistance < 1000 && islandHeight(reefOut.x * reefDistance, reefOut.y * reefDistance) > -4.6) {
+  reefDistance += 2;
+}
+const reefView = reefOut.clone().multiplyScalar(reefDistance);
+surface.uniforms.uHarborCenter.value.copy(reefView);
+const marineLife = new MarineLife(reefView, reefOut.clone().negate(), terrain.patchProp, mobile);
+scene.add(marineLife.group);
+
 const views = {
+  'Harbor voyage': () => { setSun(56,115); voyage.enable(true); },
   'Golden hour': () => {
     setSun(3.5, 205);
     const b = sunBearing(), c = coast(THREE.MathUtils.radToDeg(b) + 18);
@@ -217,14 +232,10 @@ const views = {
     floaters.spawn(camera.position, controls.target.clone().sub(camera.position));
   },
   'Underwater': () => {
-    setSun(48, 205);
+    setSun(48, underwaterAzimuth);
     // on the lee of the island, looking back up the reef slope into the sun (shafts)
-    const a = sunBearing() + Math.PI + 0.3;
-    let r = 200;
-    while (r < 1000 && islandHeight(Math.cos(a) * r, Math.sin(a) * r) > -9) r += 2;
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    camera.position.set(x, -3.2, z);
-    controls.target.set(x - Math.cos(a) * 25, -1.8, z - Math.sin(a) * 25);
+    camera.position.set(reefView.x, -3.2, reefView.y);
+    controls.target.set(reefView.x - reefOut.x * 25, -1.8, reefView.y - reefOut.y * 25);
     floaters.spawn(camera.position, controls.target.clone().sub(camera.position));
   },
 };
@@ -233,8 +244,13 @@ let fSun = null;
 // --- GUI -----------------------------------------------------------------------
 const gui = new GUI({ title: 'Gelatin Water' });
 if (mobile) gui.close();   // on phones the open panel covers most of the screen
-const ui = { view: 'Lagoon', benchmark: () => benchButton.click(), exposure: 1 };
-gui.add(ui, 'view', Object.keys(views)).name('camera').onChange((v) => views[v]());
+const voyage = new Voyage(scene, reefView, reefOut, camera, controls, setSun);
+const ui = { view: 'Harbor voyage', benchmark: () => benchButton.click(), exposure: 1 };
+gui.add(ui, 'view', Object.keys(views)).name('camera').onChange((v) => {
+  voyage.enable(v === 'Harbor voyage');
+  views[v]();
+});
+document.querySelector('#voyage-settings').onclick=()=>{document.body.classList.toggle('instruments');gui.open();};
 gui.add(ui, 'benchmark').name('benchmark (uncapped)');
 
 fSun = gui.addFolder('Sun & sky');
@@ -375,7 +391,8 @@ function renderFrame(dt) {
 
   // latest water heights (1-3 frames old) drive the camera test and the floaters
   if (query.resultCount > 0) camWater = query.result[0];
-  floaters.ingest(query, 1);
+  voyage.update(dt,elapsed,query,surface.uniforms.uBoatWake);
+  floaters.ingest(query, 4);
   floaters.step(dt);
   timer.begin('floatShadow');
   floatShadow.update(renderer, floaters.scene, floaters.bodies, sky.sunDir);
@@ -392,13 +409,14 @@ function renderFrame(dt) {
   surface.update(camera, elapsed % 3600);
   spray.update();
   timer.begin('query');
-  const pts = floaters.collectPoints([camera.position]);
+  const pts = floaters.collectPoints([camera.position,...voyage.points]);
   query.submit(pts, floaters.count, floaters.layout, elapsed);
 
   const camY = camera.position.y;
   const submerged = camY < camWater - 0.3, nearSurface = camY < camWater + 1.2;
   su.uCamSide.value = camY > camWater + 0.5 ? -1 : camY < camWater - 0.5 ? 1 : 0;
   snow.update(camera, hdrRT.height, nearSurface);
+  marineLife.update(elapsed, camera.position);
   uwComp += ((submerged ? look.underwater : 1) - uwComp) * Math.min(1, dt * 3);
   post.params.exposure = ui.exposure * uwComp;
   // water on the lens for a few seconds after surfacing
@@ -565,7 +583,7 @@ function setResolution(r) {
 function tick(now) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
-  controls.update();
+  if (!voyage.active) controls.update();
   clampCamera();
   renderFrame(dt);
   frames++;

@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#173d42"><title>Lantern Cay · Island voyage</title><link rel="stylesheet" href="./style.css"></head><body>
+<canvas id="sea" aria-label="Lantern Cay sailing game" tabindex="0"></canvas>
+<output id="fps" aria-label="Frames per second" aria-live="off">— FPS</output><header><div class="identity"><span class="signal" aria-hidden="true"></span><div><h1>Lantern Cay</h1><span class="subtitle">Harbor survey</span></div></div>
+<nav><button id="crew" aria-expanded="false">Crew</button><button id="saver" title="Battery saver" aria-label="Battery saver" aria-pressed="false">Saver off</button><button id="sound" aria-pressed="true">Sound on</button><button id="light" title="Change the time of day">☀ <span>Daylight</span></button><button id="chart" aria-expanded="false">⌖ Chart</button></nav></header>
+<section id="lobby" hidden aria-label="Multiplayer harbor">
+  <h2>Harbor crew</h2><p id="crew-status">Join the harbor to sail together.</p>
+  <details id="wardrobe"><summary>Customize skipper and boat</summary><label>Nickname<input id="nickname" maxlength="18" placeholder="Automatic"></label><div id="crew-options"></div></details>
+  <ul id="crew-list"></ul><div class="crew-controls">
+    <button id="join-harbor">Join harbor</button><button id="ready-race" hidden>Ready to race</button>
+    <button id="start-race" hidden>Start race</button><button id="leave-harbor" hidden>Leave harbor</button>
+  </div>
+</section>
+<div id="race-status" hidden></div>
+<section id="sail-controls" hidden aria-label="Sail controls"><output id="wind-status"></output><button id="hoist" aria-keyshortcuts="R">Raise sails</button><label>Trim <input id="sheet" aria-label="Sail trim" type="range" min="8" max="79" value="36"></label></section>
+<aside id="map" hidden><h2>Harbor chart</h2><canvas id="plot" width="270" height="200"></canvas></aside>
+<footer><section class="route"><div class="step" id="leg"></div><strong id="destination"></strong><div class="progress" aria-hidden="true"><i></i><i></i><i></i><i></i></div></section><div class="actions"><button id="act">Board boat (E)</button><section id="helm" class="helm"><span id="speed">0</span><small>kn</small><b></b><button id="camera" title="Switch view (C)">Deck view</button></section></div></footer>
+<div class="keys" id="keys">W/S throttle · A/D helm · C camera</div>
+<div class="pad"><div id="stick" role="group" aria-label="Movement joystick"><span aria-hidden="true"></span></div><button hidden data-key="KeyF" aria-label="Dive deeper">Dive</button><button hidden data-key="Space" aria-label="Swim up">Rise</button></div>
+<script type="module" src="./main.js"></script></body></html>
+
+
+
+
+
+
+
+
