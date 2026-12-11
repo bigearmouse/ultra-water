@@ -1,4 +1,4 @@
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {modelLoader} from './model-loader.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import sailorAsset from './sailor.glb?url';
 import {crewColors} from './crew-profile.js';
@@ -6,7 +6,7 @@ import {wave} from './ocean.js';
 import * as T from 'three';
 import {bed,cottages,obstacles,onDeck,sculpture} from './world.js';
 
-const sailorModel=new GLTFLoader().loadAsync(sailorAsset).then(asset=>asset.scene).catch(error=>{
+const sailorModel=modelLoader.loadAsync(sailorAsset).then(asset=>asset.scene).catch(error=>{
   console.warn('Blender sailor could not load',error);
   return null;
 });

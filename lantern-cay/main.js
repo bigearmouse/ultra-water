@@ -6,7 +6,7 @@ import {makeThumbstick} from './thumbstick.js';
 import {explorer} from './explorer.js';
 import {soundscape} from './sound.js';
 import * as T from 'three';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {modelLoader as loader} from './model-loader.js';
 import {boatFittings,steeringWheel,glazeWheelhouse} from './boatFittings.js';
 import {onDeck,bed,islands,makeLand,sculpture} from './world.js';
 import {wave,makeOcean} from './ocean.js';
@@ -28,7 +28,6 @@ const sun=new T.DirectionalLight(0xffe2b3,2.65);
 sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
 Object.assign(sun.shadow.camera,{left:-64,right:64,top:64,bottom:-64,near:1,far:185});sun.shadow.bias=-.0003;sun.shadow.normalBias=.06;
 scene.add(ambient,sun,sun.target);
-const loader=new GLTFLoader();
 const craft=loader.loadAsync(harborCraft).then(({scene:assets})=>{
   assets.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
   return assets;

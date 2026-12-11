@@ -1,5 +1,5 @@
 import {sailingShip,windAngle} from './sailing.js';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {modelLoader} from './model-loader.js';
 import * as T from 'three';
 import boatTypesAsset from './boat-types.glb?url';
 
@@ -10,7 +10,7 @@ export function applyBoatStyle(boat,index){
   if(!name)return ()=>{};
   const style=new T.Group();
   style.name='SelectedBoatStyle';boat.add(style);
-  const ready=asset??=new GLTFLoader().loadAsync(boatTypesAsset).catch(error=>{
+  const ready=asset??=modelLoader.loadAsync(boatTypesAsset).catch(error=>{
     console.warn('Boat styles could not load',error);
     asset=undefined;
     return null;
