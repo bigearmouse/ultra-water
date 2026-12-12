@@ -33,10 +33,15 @@ export function harborMiddleware(){
         p.seen=now;
         if(m.op==='leave'){players.delete(p.id);update(now);return reply(200,{});}
         if(m.state){
-          const {boat,avatar,mode,moving,sails}=m.state;
-          if(![boat,avatar].every(v=>Array.isArray(v)&&v.length===4&&v.every(n=>Number.isFinite(n)&&Math.abs(n)<10000))||!['helm','walk','swim','dive'].includes(mode))return reply(400,{error:'Invalid sailor position'});
+          const {boat,avatar,mode,moving,sails,vehicle,species,mountSpeed,mountAir}=m.state;
+          if(![boat,avatar].every(v=>Array.isArray(v)&&v.length===4&&v.every(n=>Number.isFinite(n)&&Math.abs(n)<10000))||!['helm','walk','swim','dive','flight','surf','glide','climb','animal'].includes(mode))return reply(400,{error:'Invalid sailor position'});
           const rig=Array.isArray(sails)&&sails.length===2&&sails.every(Number.isFinite)?[Math.min(1,Math.max(0,sails[0])),Math.min(1.4,Math.max(0,sails[1]))]:undefined;
-          p.state={boat,avatar,mode,moving:!!moving,sails:rig};
+          const riding=mode==='flight'||mode==='surf'||mode==='glide'||mode==='animal';
+          if(mode==='animal'&&!['Deer','Bear','Wolf','Eagle','Turtle','Shark','Dolphin'].includes(species))return reply(400,{error:'Invalid mount'});
+          if(riding&&!(Array.isArray(vehicle)&&vehicle.length===6&&vehicle.every(n=>Number.isFinite(n)&&Math.abs(n)<10000)))return reply(400,{error:'Invalid vehicle position'});
+          p.state={boat,avatar,mode,moving:!!moving,sails:rig,vehicle:riding?vehicle:undefined,species:mode==='animal'?species:undefined,
+            mountSpeed:mode==='animal'&&species==='Wolf'&&Number.isFinite(mountSpeed)?Math.min(13,Math.max(0,mountSpeed)):undefined,
+            mountAir:mode==='animal'&&species==='Wolf'&&Number.isFinite(mountAir)?Math.min(1,Math.max(0,mountAir)):undefined};
           if(mode!=='helm')p.ready=false;
         }
         if(m.op==='ready'&&!race&&p.state?.mode==='helm')p.ready=!p.ready;

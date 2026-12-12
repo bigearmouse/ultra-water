@@ -1,6 +1,8 @@
 import {sailingShip} from './sailing.js';
 import {applyBoatStyle,updateDefaultHull,updateSailRig} from './boat-styles.js';
 import * as T from 'three';
+import {animateMarineRide,marineRides} from './wildlife.js';
+import {animateWolf} from './highland/wolf-gait.js';
 import {sailor} from './explorer.js';
 import {course,grid} from './regatta.js';
 
@@ -47,7 +49,7 @@ function profileForm(){
     for(const select of options.querySelectorAll('select'))if(select.value!=='')result[select.name]=Number(select.value);
     localStorage.setItem('cay-crew-profile',JSON.stringify(result));return result;
   };
-}export function multiplayer(scene,pilot,boat,boatModel,launchAt,emitStroke){
+}export function multiplayer(scene,pilot,boat,boatModel,launchAt,emitStroke,highland,activities,reef){
   const readProfile=profileForm();let removeMyRig=null;
   let session=null,race=null,racer=null,players=[],gridId=null,offset=0,next=0,busy=false;
   const remote=new Map(),position=new T.Vector3();
@@ -72,7 +74,7 @@ function profileForm(){
     }
   }
   function remove(id){
-    const r=remote.get(id);scene.remove(r.hull,r.avatar.root,r.flag);r.clearRig();
+    const r=remote.get(id);scene.remove(r.hull,r.avatar.root,r.flag);r.clearRig();r.ride?.removeFromParent();
     r.flag.material.map.dispose();r.flag.material.dispose();
     r.avatar.root.traverse(o=>{if(o.isMesh)o.geometry.dispose();});
     const materials=new Set();r.avatar.root.traverse(o=>{if(o.isMesh)materials.add(o.material);});materials.forEach(m=>m.dispose());
@@ -100,11 +102,16 @@ function profileForm(){
     info(race?'Regatta in progress':!pilot.aboard?'Explore together. Board your boat to race.':'Choose Ready to race. Any ready skipper can start when two or more are ready.');
     renderLobby();
   }
+  function vehiclePose(obj){return [...obj.position.toArray(),obj.rotation.x,obj.rotation.y,obj.rotation.z];}
   function state(){
     pilot.player.getWorldPosition(position);
     return {boat:[...boat.position.toArray(),boat.rotation.y],avatar:[...position.toArray(),pilot.player.rotation.y],
       sails:boat.userData.boatType===sailingShip?[boat.userData.sailing?.raised??0,boat.userData.sailing?.trim??.63]:undefined,
-      mode:pilot.aboard?'helm':pilot.diveDepth>.3?'dive':pilot.swimming?'swim':'walk',moving:pilot.walking};
+      species:activities.mount?.kind,
+      mountSpeed:activities.mount?.kind==='Wolf'?activities.mountSpeed:undefined,
+      mountAir:activities.mount?.kind==='Wolf'?activities.mountAir:undefined,
+      vehicle:activities.mode==='animal'?vehiclePose(activities.mount.model):activities.mode==='flight'?vehiclePose(highland.plane):activities.mode==='surf'?vehiclePose(highland.board):activities.mode==='glide'?vehiclePose(pilot.player):undefined,
+      mode:activities.mode||(pilot.aboard?'helm':pilot.diveDepth>.3?'dive':pilot.swimming?'swim':'walk'),moving:activities.mode==='animal'?activities.rideMoving:pilot.walking};
   }
   let queued=null;
   async function request(op){
@@ -155,7 +162,29 @@ function profileForm(){
       if(!session)return;
       if(performance.now()>=next&&!busy){next=performance.now()+150;request('sync');}
       const blend=1-Math.exp(-dt*14);
-      for(const {state:s,hull,avatar,flag} of remote.values()){
+      for(const peer of remote.values()){
+        const {state:s,hull,avatar,flag}=peer;
+        const rideType=s.mode==='animal'?s.species:s.mode==='flight'||s.mode==='surf'||s.mode==='glide'?s.mode:'';
+        if(peer.rideType!==rideType){
+          peer.ride?.removeFromParent();
+          peer.ride=marineRides[rideType]?reef.marineModel(rideType):!rideType||!highland.ready?null:
+            s.mode==='animal'?highland.animalModel(rideType):
+              (rideType==='flight'?highland.plane:rideType==='surf'?highland.board:highland.suit).children[0].clone();
+          peer.rideType=peer.ride?rideType:'';
+          if(peer.ride){scene.add(peer.ride);peer.ride.position.fromArray(s.vehicle);}
+        }
+        if(peer.ride&&s.vehicle){
+          peer.ride.position.lerp(position.fromArray(s.vehicle),blend);
+          peer.ride.rotation.set(s.vehicle[3],s.vehicle[4],s.vehicle[5],'YXZ');
+          if(s.species==='Wolf')animateWolf(peer.ride,s.mountSpeed??(s.moving?4:0),dt,s.mountAir??0);
+          else if(marineRides[s.species])animateMarineRide(peer.ride,s.species,t*(s.moving?6:2.3));
+          else if(s.mode==='animal')peer.ride.levels[0].object.children.filter(c=>c.name.includes('Limb')).forEach((l,i)=>{
+            if(s.species==='Eagle'){
+              l.rotation.y=s.moving?0:(i?1:-1)*1.15;
+              l.rotation.z=(i?1:-1)*(s.moving?.44*Math.sin(t*5):-.6);
+            }else l.rotation.x=s.moving?.5*Math.sin(t*12+(i===1||i===2?Math.PI:0)):0;
+          });
+        }
         hull.position.lerp(position.fromArray(s.boat),blend);
         hull.rotation.y+=Math.atan2(Math.sin(s.boat[3]-hull.rotation.y),Math.cos(s.boat[3]-hull.rotation.y))*blend;
         if(hull.userData.boatType===sailingShip&&s.sails){
@@ -167,7 +196,13 @@ function profileForm(){
         if(s.mode==='helm'){
           position.set(.24,.68,.02);hull.localToWorld(position);avatar.root.position.copy(position);avatar.root.rotation.y=hull.rotation.y+Math.PI;
         }else{avatar.root.position.lerp(position.fromArray(s.avatar),blend);const delta=s.avatar[3]-avatar.root.rotation.y;avatar.root.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*blend;}
-        avatar.animate(t,dt,{stride:Number(s.moving),grip:Number(s.mode==='helm'),swimming:s.mode==='swim'||s.mode==='dive',dive:Number(s.mode==='dive')});
+        avatar.animate(t,dt,{stride:Number(s.moving),grip:s.mode==='animal'?.72:Number(s.mode==='helm'||s.mode==='flight'),swimming:s.mode==='swim'||s.mode==='dive',dive:Number(s.mode==='dive')});
+        if(s.mode==='climb')avatar.climbPose(t*6);
+        if(marineRides[s.species])avatar.marinePose();
+        if(s.mode==='glide'){
+          avatar.glidePose();
+          avatar.root.rotation.set(s.vehicle[3],s.vehicle[4],s.vehicle[5],'YXZ');
+        }else avatar.root.rotation.set(0,avatar.root.rotation.y,0,'YXZ');
         flag.position.copy(avatar.root.position);flag.position.y+=2.1;
       }
       raceHUD(Date.now()+offset);

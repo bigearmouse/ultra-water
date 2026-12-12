@@ -6,7 +6,7 @@ import {brotliCompressSync,constants} from 'node:zlib';
 import {harborMiddleware} from './harbor-server.js';
 
 const root=fileURLToPath(new URL('./dist/',import.meta.url)),files=new Map();
-const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.glb':'model/gltf-binary','.md':'text/plain; charset=utf-8'};
+const types={'.wasm':'application/wasm','.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.glb':'model/gltf-binary','.md':'text/plain; charset=utf-8'};
 for(const entry of readdirSync(root,{recursive:true,withFileTypes:true})){
   if(!entry.isFile())continue;
   const path=join(entry.parentPath,entry.name);

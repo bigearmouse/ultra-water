@@ -24,12 +24,17 @@ export function swimEffects(scene){
       varying vec2 look;
       void main(){
         vec2 uv=gl_PointCoord*2.-1.;
+        if(look.y>1.5){
+          float foam=1.-smoothstep(.25,1.,length(uv*vec2(1.,2.2)));
+          gl_FragColor=vec4(.9,1.,.98,look.x*foam);
+        }else{
         float d=length(uv);
         float ring=smoothstep(.52,.82,d)*(1.-smoothstep(.83,1.,d));
         float highlight=1.-smoothstep(.08,.38,length(uv-vec2(-.33,-.36)));
         float drop=1.-smoothstep(.42,1.,length(uv*vec2(1.23,.88)));
         gl_FragColor=vec4(mix(vec3(.88,1.,.99),vec3(.71,.95,1.),look.y),
           look.x*mix(drop,.67*ring+.66*highlight,look.y));
+        }
         #include <colorspace_fragment>
       }`
   });
@@ -49,17 +54,35 @@ export function swimEffects(scene){
         });
       }
     },
+    splash(position,time,heading,speed){
+      const x=position.x-.48*Math.sin(heading),z=position.z-.48*Math.cos(heading);
+      const y=wave(x,z,time)+.025;
+      for(let i=0;i<42;i++){
+        const foam=i>=26,angle=i*2.39996+Math.random()*.35;
+        const dx=Math.cos(angle),dz=Math.sin(angle),spread=.8+Math.random()*1.8;
+        if(particles.length===capacity)particles.shift();
+        particles.push({
+          x:x+dx*.3,y,z:z+dz*.3,
+          vx:dx*spread-Math.sin(heading)*speed*.17,
+          vz:dz*spread-Math.cos(heading)*speed*.17,
+          vy:foam?0:1.65+Math.random()*2.05,foam,age:0,
+          ttl:foam?.85+Math.random()*.38:.52+Math.random()*.3,
+          size:foam?.18+Math.random()*.18:.08+Math.random()*.11
+        });
+      }
+    },
     update(dt,time,pixelRatio){
       scale.value=innerHeight*pixelRatio;
       for(let i=particles.length-1;i>=0;i--){
         const p=particles[i];p.age+=dt;
         p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;
-        if(!p.bubble)p.vy-=5.9*dt;
+        if(p.foam)p.y=wave(p.x,p.z,time)+.025;
+        else if(!p.bubble)p.vy-=5.9*dt;
         if(p.age>=p.ttl||p.bubble&&p.y>=wave(p.x,p.z,time))particles.splice(i,1);
       }
       particles.forEach((p,i)=>{
         positions.set([p.x,p.y,p.z],i*3);
-        style.set([p.size*(1+p.age*.35),.78*(1-p.age/p.ttl),Number(p.bubble)],i*3);
+        style.set([p.size*(1+p.age*.35),.78*(1-p.age/p.ttl),p.foam?2:Number(Boolean(p.bubble))],i*3);
       });
       geometry.setDrawRange(0,particles.length);
       geometry.attributes.position.needsUpdate=geometry.attributes.particle.needsUpdate=true;

@@ -1,0 +1,314 @@
+import {MathUtils,Vector3} from 'three';
+import {airfield,beach,gate,keep,highlandBlocked,nearestTree,trailObstacleTop} from './ground.js';
+import {bed} from '../world.js';
+import {wave} from '../ocean.js';
+import {animateMarineRide,marineRides} from '../wildlife.js';
+
+const clamp=MathUtils.clamp,damp=MathUtils.damp;
+export function islandActivities(assets,reef,splash){
+  const {plane,board,suit,nodes}=assets;
+  let mode='',throttle=0,speed=0,grounded=true,heading=0,bank=0,nose=0,tree=null,phase=0,dropping=0,climbYaw=0,atPerch=false,mount=null;
+  let wolfAir=false,wolfJumpHeld=false,wolfLift=0,wolfJumpPose=0;
+  const rideSeat={Deer:.86,Wolf:.68,Bear:1.06,Eagle:1.45};
+  const treeBase=new Vector3();
+  const marineSeat=new Vector3();
+  let marineDepth=.85;
+  let dolphinLift=null,dolphinJumpHeld=false;
+  let eagleLaunching=false,eagleLift=0,flowers=0,catchTime=0;
+  const canGlide=p=>p.x>75&&p.y>=23&&bed(p.x,p.z)>=22;
+  function runway(p){return Math.abs(p.x-airfield.x)<3.35&&Math.abs(p.z-airfield.z)<23.3;}
+  function near(p,target,r){return Math.hypot(p.x-target.x,p.z-target.z)<r&&Math.abs(p.y-target.y)<3;}
+  function label(p){
+    if(mode==='flight')return grounded&&speed<1?'Exit airplane':'';
+    if(mode==='surf')return 'Step off board';
+    if(mode==='climb')return atPerch&&assets.nearbyEagle(p)?'Catch eagle':'Drop from tree';
+    if(mode==='animal')return (mount.kind==='Eagle'&&!mount.grounded||mount.kind==='Wolf'&&wolfAir||dolphinLift!==null)?'':'Dismount '+mount.kind.toLowerCase();
+    if(mode==='glide')return '';
+    if(p.y<.45&&bed(p.x,p.z)<-.82){
+      const marine=reef.nearbyMarineRide(p);
+      if(marine)return 'Ride '+marineRides[marine.kind].label;
+    }
+    if(assets.ready&&canGlide(p))return 'Launch wingsuit';
+    if(flowers&&assets.deerForOffer(p))return 'Offer flower to deer';
+    if(flowers<5&&assets.nearbyFlower(p))return 'Pick wildflower';
+    const animal=assets.nearbyMount(p,catchTime>0);
+    if(animal)return animal.kind==='Wolf'?'Catch wolf':'Ride '+animal.kind.toLowerCase();
+    if(nearestTree(p.x,p.z,2.05))return 'Climb tree';
+    if(!assets.ready)return '';
+    if(near(p,plane.position,3.8))return 'Board airplane';
+    if(near(p,board.position,4.5))return 'Ride surfboard';
+    if(near(p,{x:keep.x,y:keep.y,z:keep.z+9},3))return gate.open?'Close castle gate':'Open castle gate';
+    return '';
+  }
+  function park(){
+    grounded=true;throttle=speed=heading=nose=bank=0;
+    plane.position.set(airfield.x,airfield.y+.09,airfield.z+14);plane.rotation.set(0,0,0);
+  }
+  function interact(player){
+    const p=player.position,action=label(p);
+    if(!action)return false;
+    if(action==='Pick wildflower'){
+      if(!assets.pickFlower(p))return false;
+      flowers++;return true;
+    }
+    if(action==='Offer flower to deer'){
+      if(!flowers||!assets.offerFlower(p))return false;
+      flowers--;return true;
+    }
+    if(mode==='flight'){mode='';p.set(2.4,0,2.25).applyQuaternion(plane.quaternion).add(plane.position);}
+    else if(mode==='surf'){mode='';p.copy(board.position);p.x+=.8;}
+    else if(Object.values(marineRides).some(species=>action==='Ride '+species.label)){
+      mount=reef.nearbyMarineRide(p);
+      if(!mount)return false;
+      mount.animal.mounted=true;mode='animal';heading=mount.model.rotation.y;speed=0;
+      marineDepth=clamp(-mount.model.position.y,marineRides[mount.kind].depth,4.8);
+    }
+    else if(action==='Catch eagle'){
+      mount=assets.nearbyEagle(p);
+      if(!mount)return false;
+      mount.mounted=true;mode='animal';heading=mount.model.rotation.y;
+      speed=0;bank=0;eagleLift=0;eagleLaunching=true;
+    }else if(mode==='climb'){
+      dropping=.1;
+    }else if(mode==='animal'){
+      const pos=mount.model.position;
+      if(marineRides[mount.kind]){
+        const x=pos.x+Math.cos(heading)*.95,z=pos.z-Math.sin(heading)*.95;
+        p.set(x,Math.max(bed(x,z)+.12,pos.y-.21),z);
+        releaseMarineRide();return true;
+      }
+      if(mount.kind==='Eagle'&&eagleLaunching){
+        p.set(tree.x,bed(tree.x,tree.z)+tree.height,tree.z);
+        assets.releaseEagle(mount);mount=null;mode='climb';return true;
+      }
+      for(const offset of [Math.PI/2,-Math.PI/2,Math.PI,0]){
+        const x=pos.x+Math.sin(heading+offset)*1.2,z=pos.z+Math.cos(heading+offset)*1.2,y=bed(x,z);
+        if(y>.2&&!highlandBlocked(x,z,y)){p.set(x,y,z);if(mount.kind==='Eagle')assets.releaseEagle(mount);else mount.mounted=false;mount=null;mode='';return true;}
+      }
+      if(mount.kind==='Eagle'&&bed(pos.x,pos.z)<.2){
+        p.copy(pos);p.y-=.55;assets.releaseEagle(mount);mount=null;mode='';return true;
+      }
+      return false;
+    }else if(action==='Catch wolf'||action.startsWith('Ride ')&&action!=='Ride surfboard'){
+      mount=assets.nearbyMount(p,catchTime>0);
+      if(!mount)return false;
+      mode='animal';mount.mounted=true;heading=mount.model.rotation.y;speed=0;
+      wolfAir=false;wolfJumpHeld=false;wolfLift=wolfJumpPose=0;
+    }else if(action==='Climb tree'){
+      tree=nearestTree(p.x,p.z,2.05);
+      treeBase.copy(p);mode='climb';phase=0;dropping=0;atPerch=false;
+      climbYaw=Math.atan2(tree.x-p.x,tree.z-p.z);
+      p.set(tree.x-Math.sin(climbYaw)*(tree.r+.22),bed(tree.x,tree.z),tree.z-Math.cos(climbYaw)*(tree.r+.22));
+      player.rotation.y=climbYaw;
+    }else if(action==='Launch wingsuit'){
+      mode='glide';heading=player.rotation.y-Math.PI;speed=11;bank=0;
+      const drop=a=>p.y-bed(p.x-Math.sin(a)*11,p.z-Math.cos(a)*11);
+      if(drop(heading)<4){
+        let best=heading;
+        for(let i=0;i<12;i++){const a=i*Math.PI/6;if(drop(a)>drop(best))best=a;}
+        heading=best;
+      }
+      p.y+=2.3;suit.visible=true;
+    }
+    else if(action==='Board airplane'){mode='flight';}
+    else if(action==='Ride surfboard'){
+      mode='surf';if(bed(board.position.x,board.position.z)>-.12)board.position.x=beach.x-3.5;
+      heading=0;
+    }else gate.open=!gate.open;
+    return true;
+  }
+  function flyEagle(player,input,dt,time){
+    const eagle=mount,model=eagle.model,pos=model.position;
+    const floorAt=(x,z)=>Math.max(wave(x,z,time),bed(x,z))+.04;
+    heading+=input.left*1.32*dt;
+    if(input.forward>.08){eagle.grounded=false;eagleLaunching=false;}
+    const currentFloor=floorAt(pos.x,pos.z);
+    const landing=input.forward<-.15&&pos.y-currentFloor<3;
+    const targetSpeed=eagle.grounded?0:landing?3.2:input.forward>.1?11.8:8.5;
+    speed=damp(speed,targetSpeed,2.2,dt);
+    const x=pos.x-Math.sin(heading)*speed*dt,z=pos.z-Math.cos(heading)*speed*dt;
+    if(!eagle.grounded){
+      const climb=input.forward>=0?input.forward*4.9:input.forward*4.5;
+      eagleLift=damp(eagleLift,climb,3,dt);
+      const y=Math.min(94,pos.y+eagleLift*dt);
+      const inside=x> -145&&x<247&&Math.abs(z)<143;
+      const ground=floorAt(x,z);
+      if(inside&&ground<y+.38&&!highlandBlocked(x,z,y)){
+        pos.set(x,Math.max(ground,y),z);
+        if(y<=ground&&input.forward<0){eagle.grounded=true;eagleLift=0;speed=0;}
+      }else{
+        pos.y=Math.max(currentFloor,y);
+        if(pos.y<=currentFloor&&input.forward<0){eagle.grounded=true;eagleLift=0;speed=0;}
+      }
+    }
+    bank=damp(bank,eagle.grounded?0:-input.left*.37,4,dt);
+    model.rotation.set(0,heading,bank,'YXZ');
+    assets.animateAnimal(eagle,eagle.grounded?0:1.7,dt);
+    player.position.copy(pos);player.position.y+=rideSeat.Eagle+.045*Math.sin(eagle.phase);
+    player.rotation.y=heading+Math.PI;
+  }
+  function releaseMarineRide(){
+    mount.animal.mounted=false;mount.animal.cooldown=2;
+    dolphinLift=null;dolphinJumpHeld=false;
+    mount=null;mode='';
+  }
+  function swimMarineRide(player,input,dt,time){
+    const animal=mount.animal,model=mount.model,pos=model.position,species=marineRides[mount.kind];
+    const dolphin=mount.kind==='Dolphin',dive=input.dive??0;
+    if(dolphin){
+      const surface=wave(pos.x,pos.z,time-dt);
+      if(input.jump&&!dolphinJumpHeld&&dive<0&&dolphinLift===null&&marineDepth<=species.depth+.02&&pos.y>=surface-species.depth-.18){
+        dolphinLift=6.8;
+        speed=Math.max(speed,4.5);
+      }
+      dolphinJumpHeld=Boolean(input.jump);
+    }
+    heading+=input.left*1.65*dt;
+    if(dolphinLift===null)speed=damp(speed,input.forward*(input.forward<0?1.15:species.speed),2.9,dt);
+    const x=pos.x-Math.sin(heading)*speed*dt,z=pos.z-Math.cos(heading)*speed*dt;
+    const noseX=x-species.nose*Math.sin(heading),noseZ=z-species.nose*Math.cos(heading);
+    if(Math.max(bed(x,z),bed(noseX,noseZ))<-.94&&x> -144&&x<246&&Math.abs(z)<142){
+      pos.x=x;pos.z=z;
+    }else speed=0;
+    const surface=wave(pos.x,pos.z,time);
+    let pitch;
+    if(dolphinLift!==null){
+      const gravity=11.5;
+      pos.y+=(dolphinLift-.5*gravity*dt)*dt;
+      dolphinLift-=gravity*dt;
+      pitch=clamp(Math.atan2(dolphinLift,Math.max(3.5,speed)),-.64,.67);
+      if(dolphinLift<0&&pos.y<=surface){
+        pos.y=surface;
+        splash?.(pos,time,heading,speed);
+        dolphinLift=null;
+      }
+    }else{
+      const floor=bed(pos.x,pos.z)+species.clearance;
+      const depthLimit=Math.max(species.depth,Math.min(4.8,surface-floor));
+      marineDepth=clamp(marineDepth+dive*1.85*dt,species.depth,depthLimit);
+      pos.y=Math.max(floor,damp(pos.y,surface-marineDepth,5,dt));
+      pitch=-.13*dive+.035*Math.sin(animal.beat);
+    }
+    animal.beat+=dt*(2.3+.68*Math.abs(speed));
+    model.rotation.set(dolphin?damp(model.rotation.x,pitch,15,dt):pitch,heading,.085*input.left,'YXZ');
+    animateMarineRide(model,mount.kind,animal.beat);
+    marineSeat.set(0,species.seat,species.seatZ??.12).applyQuaternion(model.quaternion);
+    player.position.copy(pos).add(marineSeat);
+    player.rotation.y=heading+Math.PI;
+  }
+  function update(player,input,dt,time){
+    const p=player.position;
+    if(mode==='animal'&&marineRides[mount.kind]){swimMarineRide(player,input,dt,time);return;}
+    if(mode==='animal'&&mount.kind==='Eagle'){flyEagle(player,input,dt,time);return;}
+    if(mode==='animal'){
+      const animal=mount.model,pos=animal.position;
+      heading+=input.left*1.8*dt;
+      const wolf=mount.kind==='Wolf';
+      const limit=wolf&&input.sprint?12.6:mount.kind==='Bear'?5.4:7.3;
+      if(!wolfAir||input.forward) speed=damp(speed,input.forward*(input.forward<0?1.7:limit),wolfAir?1.8:4,dt);
+      if(wolf&&input.jump&&!wolfJumpHeld&&!wolfAir){wolfAir=true;wolfLift=7.05;}
+      wolfJumpHeld=Boolean(input.jump);
+      const x=pos.x-Math.sin(heading)*speed*dt,z=pos.z-Math.cos(heading)*speed*dt;
+      const ground=bed(x,z);
+      const floor=Math.max(ground,trailObstacleTop(x,z));
+      if(wolfAir){
+        const nextY=pos.y+(wolfLift-8.1*dt)*dt;
+        wolfLift-=16.2*dt;
+        const landing=wolfLift<=0&&nextY<=floor&&pos.y>=floor-.025;
+        const feet=landing?floor:nextY;
+        if(ground>.45&&floor<=feet+.025&&!highlandBlocked(x,z,feet)){
+          pos.set(x,feet,z);
+          if(landing){wolfAir=false;wolfLift=0;}
+        }else{
+          const under=Math.max(bed(pos.x,pos.z),trailObstacleTop(pos.x,pos.z));
+          pos.y=Math.max(under,nextY);speed=0;
+          if(wolfLift<=0&&nextY<=under){wolfAir=false;wolfLift=0;}
+        }
+      }else if(ground>.45&&floor-pos.y<Math.max(.16,Math.abs(speed*dt)*.85)&&!highlandBlocked(x,z,pos.y)){
+        pos.set(x,floor,z);
+      }else speed=0;
+      wolfJumpPose=damp(wolfJumpPose,wolfAir?1:0,17,dt);
+      animal.rotation.y=heading;mount.angle=heading-Math.PI;
+      const wolfBounce=assets.animateAnimal(mount,Math.abs(speed),dt,wolfJumpPose);
+      const bounce=wolf?wolfBounce:.033*Math.sin(mount.phase*2)*Math.min(1,Math.abs(speed));
+      p.copy(pos);p.y+=rideSeat[mount.kind]+bounce;
+      player.rotation.y=heading+Math.PI;
+      return;
+    }
+    if(mode==='climb'){
+      const start=bed(tree.x,tree.z);
+      if(dropping)dropping+=dt*11;
+      const next=clamp(p.y+(dropping?-dropping:input.forward*2.15)*dt,start,start+tree.height);
+      phase+=Math.abs(next-p.y)*4.5;
+      p.y=next;
+      const progress=(next-start)/tree.height;
+      atPerch=tree.perch&&progress>=.999&&!dropping;
+      const gap=tree.perch?MathUtils.lerp(tree.r+.22,0,MathUtils.smoothstep(progress,.17,1)):tree.r+.22;
+      p.x=tree.x-Math.sin(climbYaw)*gap;p.z=tree.z-Math.cos(climbYaw)*gap;
+      if((dropping||input.forward<0)&&p.y<=start){mode='';p.copy(treeBase);}
+      return;
+    }
+    if(mode==='glide'){
+      const dive=clamp(-input.forward,-1,1);
+      speed=damp(speed,12+6*dive,2.1,dt);
+      bank=damp(bank,input.left*.58,5,dt);
+      heading+=input.left*1.34*dt;
+      const x=p.x-Math.sin(heading)*speed*dt,z=p.z-Math.cos(heading)*speed*dt;
+      const floor=Math.max(wave(x,z,time),bed(x,z));
+      const y=p.y-(1.85+1.6*dive)*dt;
+      const blocked=highlandBlocked(x,z,y)||x< -146||x>248||Math.abs(z)>144;
+      if(y<=floor+.12||blocked){
+        if(!blocked)p.set(x,Math.max(bed(x,z),floor-.42),z);
+        mode='';suit.visible=false;player.rotation.set(0,heading+Math.PI,0,'YXZ');
+      }else{
+        p.set(x,y,z);
+        player.rotation.set(1.35-.20*dive,heading+Math.PI,bank,'YXZ');
+        suit.position.copy(p);suit.quaternion.copy(player.quaternion);
+      }
+      return;
+    }
+    if(mode==='surf'){
+      heading+=input.left*1.8*dt;
+      const b=board.position,crest=wave(b.x,b.z,time);
+      const glide=2.3+crest*3+input.forward*1.8;
+      const breakForce=clamp(1+bed(b.x,b.z)/3,0,1)*Math.max(0,crest+.12);
+      const x=b.x+(breakForce*1.8-Math.sin(heading)*glide)*dt,z=b.z-Math.cos(heading)*glide*dt;
+      if(bed(x,z)>.2||Math.abs(x)>237||Math.abs(z)>140){mode='';p.copy(b);return;}
+      b.set(x,wave(x,z,time)+.03,z);board.rotation.set((wave(x,z+.4,time)-crest)*1.6,heading,-input.left*.22,'YXZ');
+      p.copy(b);p.y+=.19;player.rotation.y=heading+Math.PI*.75;return;
+    }
+    if(mode!=='flight')return;
+    const f=plane.position;
+    throttle=clamp(throttle+input.power*dt*.42,0,1);
+    const braking=grounded&&throttle*32<speed;
+    speed=damp(speed,throttle*32,grounded?(braking?2.6:.58):.42,dt);
+    bank=damp(bank,grounded?0:input.left*.84,3,dt);
+    nose=damp(nose,clamp(input.forward*.52+(grounded?0:(throttle-.46)*.23),-.55,.57),2.5,dt);
+    heading+=(input.yaw*.75+input.left*(grounded?.82:.23)+Math.sin(bank)*.85)*dt*Math.min(1,speed/3);
+    const x=f.x-Math.sin(heading)*speed*Math.cos(nose)*dt,z=f.z-Math.cos(heading)*speed*Math.cos(nose)*dt;
+    if(grounded&&speed>12&&nose>.08)grounded=false;
+    const floor=Math.max(0,bed(x,z))+.09;
+    let y=grounded?floor:f.y+(speed*Math.sin(nose)-Math.max(0,10-speed)*.68)*dt;
+    const touchdown=!grounded&&y<=floor;
+    const safeLanding=runway({x,z})&&speed<19&&Math.abs(bank)<.43;
+    const outside=Math.abs(x)>250||Math.abs(z)>146;
+    if(outside||grounded&&!runway({x,z})||touchdown&&!safeLanding){park();}
+    else{
+      if(touchdown){grounded=true;y=floor;nose=0;throttle=0;}
+      f.set(x,Math.min(100,y),z);
+    }
+    plane.rotation.set(grounded?0:nose,heading,bank,'YXZ');
+    nodes.Propeller.rotation.z+=dt*(4+throttle*65);
+    nodes.LeftAileron.rotation.x=-input.left*.38;nodes.RightAileron.rotation.x=input.left*.38;
+    nodes.Rudder.rotation.y=input.yaw*.35;nodes.Elevator.rotation.x=input.forward*.35;
+    p.set(0,.57,.19).applyQuaternion(plane.quaternion).add(f);player.rotation.y=heading+Math.PI;
+  }
+  return {label,interact,update,get mode(){return mode;},get heading(){return heading;},get phase(){return phase;},get flowers(){return flowers;},
+    sprinting(active,dt){catchTime=active?.45:Math.max(0,catchTime-dt);},get atPerch(){return atPerch;},get mount(){return mount;},get mountSpeed(){return Math.abs(speed);},get mountAir(){return wolfJumpPose;},get dolphinJumping(){return dolphinLift!==null;},get rideMoving(){return mount?.kind==='Eagle'?!mount.grounded:Math.abs(speed)>.25;},
+    get status(){if(mode==='animal')return dolphinLift!==null?'Dolphin jump':marineRides[mount.kind]?'Riding '+marineRides[mount.kind].label+' · '+marineDepth.toFixed(1)+' m':mount.kind==='Eagle'?(mount.grounded?'Eagle perched':'Flying eagle · '+Math.round(mount.model.position.y)+' m'):mount.kind==='Wolf'&&wolfAir?'Wolf jump':mount.kind==='Wolf'&&speed>8?'Wolf sprint · '+Math.round(speed*3.6)+' km/h':'Riding '+mount.kind.toLowerCase();
+      if(mode==='climb')return dropping?'Dropping to the ground':atPerch?'On top of the baobab':'Climb to the top';
+      if(mode==='glide')return Math.round(speed*3.6)+' km/h · Wingsuit';
+      return mode==='surf'?'Surfing · steer along the break':(grounded?'Runway':'Flying')+' · '+Math.round(throttle*100)+'% throttle · '+Math.round(speed*3.6)+' km/h'+(grounded?'':' · '+Math.round(plane.position.y)+' m');},
+    reset(){if(mode==='flight')park();if(marineRides[mount?.kind])releaseMarineRide();if(mount){if(mount.kind==='Eagle')assets.releaseEagle(mount);else mount.mounted=false;mount=null;}suit.visible=false;mode='';}
+  };
+}

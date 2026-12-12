@@ -3,6 +3,7 @@ import reefAsset from './reef-details.glb?url';
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+import {highlandBed,registerTree} from './highland/ground.js';
 export const islands=[
   {x:-18,z:-10,rx:12,rz:11,h:3.1},{x:17,z:-35,rx:13,rz:9,h:4.6},
   {x:-39,z:-39,rx:17,rz:13,h:6},{x:44,z:7,rx:9,rz:7,h:2.6},
@@ -14,7 +15,8 @@ export function onDeck(x,z,margin=0){
   return (x>=-11.2-margin&&x<=-3.38+margin&&Math.abs(z+7)<=1.02+margin)||
     (Math.abs(x+4.36)<=1.02+margin&&z>=-15.68-margin&&z<=-7.96+margin);
 }
-export function bed(x,z){
+export function bed(x,z){return Math.max(harborBed(x,z),highlandBed(x,z));}
+function harborBed(x,z){
   const rim=Math.hypot(x*.9,z*.77);
   let y=-2.65-.42*Math.sin(x*.15)*Math.cos(z*.14)-Math.max(0,rim-31)*.085;
   for(const a of islands){
@@ -57,7 +59,7 @@ export function makeLand(scene,craft){
   const g=new T.PlaneGeometry(340,340,235,235).rotateX(-Math.PI/2);
   const pos=g.attributes.position,colors=[];
   for(let i=0;i<pos.count;i++){
-    const x=pos.getX(i),z=pos.getZ(i),y=bed(x,z);pos.setY(i,y);
+    const x=pos.getX(i),z=pos.getZ(i),y=harborBed(x,z);pos.setY(i,y);
     color.set(y>1.7?0x8fac62:y>.72?0xd5c98b:0xffdfaa);
     // Filter light on its path to the sand. Fish above the bed retain their colors.
     if(y<0){
@@ -168,6 +170,7 @@ export function makeLand(scene,craft){
     const grove=new T.InstancedMesh(palm.geometry,palm.material,palms.length);
     const tree=new T.Object3D();
     palms.forEach(({x,z,h,angle},i)=>{
+      registerTree(x,z,.23,h*.64);
       tree.position.set(x,bed(x,z)-.12,z);tree.rotation.y=angle;tree.scale.setScalar(h);
       tree.updateMatrix();grove.setMatrixAt(i,tree.matrix);
     });

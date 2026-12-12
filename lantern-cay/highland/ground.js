@@ -1,0 +1,84 @@
+import heights from './assets/heights.json' with {type:'json'};
+import castle from './assets/castle.json' with {type:'json'};
+
+export const island={x:131,z:-8,rx:78,rz:64};
+export const airfield={x:83,y:2.4,z:-8};
+export const keep={x:135,y:7,z:15};
+export const beach={x:53,z:-8};
+export const gate={open:false};
+const trunks=new Map();
+const trailObstacles=[];
+export function registerTrailObstacle(x,y,z,width,depth,height,heading){
+  trailObstacles.push({x,z,width,depth,top:y+height,c:Math.cos(heading),s:Math.sin(heading)});
+}
+export function trailObstacleTop(x,z){
+  let top=-Infinity;
+  for(const o of trailObstacles){
+    const dx=x-o.x,dz=z-o.z;
+    if(Math.abs(dx*o.c-dz*o.s)<o.width/2+.13&&Math.abs(dx*o.s+dz*o.c)<o.depth/2+.13)top=Math.max(top,o.top);
+  }
+  return top;
+}
+export function registerTree(x,z,r,height,perch=false){
+  const key=Math.floor(x/3)+','+Math.floor(z/3);
+  if(!trunks.has(key))trunks.set(key,[]);
+  trunks.get(key).push({x,z,r,height,perch});
+}
+export function nearestTree(x,z,radius){
+  let found=null,best=radius;
+  for(let i=Math.floor((x-radius)/3);i<=Math.floor((x+radius)/3);i++){
+    for(let j=Math.floor((z-radius)/3);j<=Math.floor((z+radius)/3);j++){
+      for(const tree of trunks.get(i+','+j)??[]){
+        const distance=Math.hypot(x-tree.x,z-tree.z);
+        if(distance<best){found=tree;best=distance;}
+      }
+    }
+  }
+  return found;
+}
+function hitsTree(x,z,feet){
+  for(let i=Math.floor((x-1.65)/3);i<=Math.floor((x+1.65)/3);i++){
+    for(let j=Math.floor((z-1.65)/3);j<=Math.floor((z+1.65)/3);j++){
+      if(trunks.get(i+','+j)?.some(({x:tx,z:tz,r,height})=>Math.hypot(x-tx,z-tz)<r+.14&&feet<highlandBed(tx,tz)+height))return true;
+    }
+  }
+  return false;
+}
+export function highlandBed(x,z){
+  const u=x-island.x+96,v=z-island.z+80;
+  if(u<0||v<0||u>=192||v>=160)return -Infinity;
+  const i=Math.floor(u),j=Math.floor(v),s=u-i,t=v-j;
+  const a=heights[j][i],b=heights[j][i+1],c=heights[j+1][i],d=heights[j+1][i+1];
+  return .01*(s+t<=1?a+(b-a)*s+(c-a)*t:d+(c-d)*(1-s)+(b-d)*(1-t));
+}
+
+export function castleFloor(x,z,feet){
+  x-=keep.x;z-=keep.z;
+  let y=-Infinity;
+  if(Math.abs(x)>13||Math.abs(z)>13)return y;
+  for(const [cx,top,cz,w,d] of castle.floors){
+    if(Math.abs(x-cx)<=w/2&&Math.abs(z-cz)<=d/2&&feet>=keep.y+top-.45)y=Math.max(y,top);
+  }
+  for(const [cx,start,w,length,base,rise] of castle.stairs){
+    const t=(start-z)/length;
+    if(Math.abs(x-cx)<=w/2&&t>=0&&t<=1&&feet>=keep.y+base+t*rise-.48)y=Math.max(y,base+Math.ceil(t*20)*rise/20);
+  }
+  return keep.y+y;
+}
+
+export function highlandBlocked(x,z,feet){
+  if(feet<trailObstacleTop(x,z)-.025)return true;
+  if(x>48&&hitsTree(x,z,feet))return true;
+  if(Math.abs(x-airfield.x-6.8)<1.4&&Math.abs(z-airfield.z+4)<1.4)return true;
+  const hx=x-airfield.x,hz=z-airfield.z;
+  if(hz>8.8&&hz<15.2&&(Math.abs(hx-4.1)<.4||Math.abs(hx-9.3)<.4||hz>14.6&&hx>4&&hx<9.4))return true;
+  x-=keep.x;z-=keep.z;
+  if(Math.abs(x)>13||Math.abs(z)>13)return false;
+  if(Math.abs(x)<2&&Math.abs(z-9)<.35&&!gate.open&&feet<keep.y+3.4)return true;
+  if(gate.open&&Math.abs(x+1.95)<.24&&z>=9&&z<=12.9&&feet<keep.y+3.2)return true;
+  for(const [cx,start,w,length,base,rise] of castle.stairs){
+    const t=(start-z)/length;
+    if(Math.abs(x-cx)<w/2&&t>=0&&t<=1&&feet+1.45>keep.y+base&&feet<keep.y+base+t*rise-.48)return true;
+  }
+  return castle.walls.some(([cx,base,cz,w,h,d])=>feet+1.45>keep.y+base&&feet<keep.y+base+h-.22&&Math.abs(x-cx)<w/2+.18&&Math.abs(z-cz)<d/2+.18);
+}

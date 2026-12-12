@@ -1,6 +1,8 @@
 import * as T from 'three';
 import {Reflector} from 'three/addons/objects/Reflector.js';
 import {bed,islands} from './world.js';
+import {island} from './highland/ground.js';
+const coasts=[...islands,island];
 const bands=[[.17,18,.44,.8],[.095,10,.79,2.9],[.057,6.8,-.26,4.5],
   [.036,4.2,.63,1.4],[.021,2.65,1.1,3.2],[.012,1.65,.19,5.4]];
 const waves=bands.map(([height,length,angle,phase])=>{
@@ -18,9 +20,9 @@ const waveShader=waves.map(w=>{
     surface+=${w.height.toFixed(4)}*vec3(sin(a),cos(a)*k);}`;
 }).join('\n');
 export function makeOcean(scene){
-  const geo=new T.PlaneGeometry(430,430,320,320),p=geo.attributes.position;
+  const geo=new T.PlaneGeometry(620,620,320,320),p=geo.attributes.position;
   // Concentrate vertices around the navigable harbor so meter-scale waves have a silhouette.
-  const grid=v=>v*(.30+.70*Math.abs(v)/215);
+  const grid=v=>v*(.30+.70*Math.abs(v)/310);
   for(let i=0;i<p.count;i++)p.setXY(i,grid(p.getX(i)),grid(p.getY(i)));
   const depth=new Float32Array(p.count);
   const offshore=new Float32Array(p.count);
@@ -28,7 +30,7 @@ export function makeOcean(scene){
     const x=p.getX(i),z=-p.getY(i);
     depth[i]=-bed(x,z);
     let shore=Infinity;
-    for(const island of islands){
+    for(const island of coasts){
       const dx=x-island.x,dz=z-island.z;
       const radius=Math.hypot(dx/island.rx,dz/island.rz);
       const distance=radius>1?Math.hypot(dx,dz)*(1-1/radius):0;
@@ -107,6 +109,18 @@ export function makeOcean(scene){
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     }`});
+  // Inland the water occupies little of the view. Reuse the last reflection between updates.
+  const fullIndex=geo.index, reduced=[];
+  for(let z=0;z<320;z+=4)for(let x=0;x<320;x+=4){
+    const a=z*321+x,b=a+321*4;
+    reduced.push(a,b,a+4,b,b+4,a+4);
+  }
+  const coarseIndex=new T.Uint32BufferAttribute(reduced,1);
+  let inland=false,lastMirror=-1;
+  const reflect=mesh.onBeforeRender;
+  mesh.onBeforeRender=function(...args){
+    if(!inland||u.time.value-lastMirror>.1){lastMirror=u.time.value;reflect.apply(this,args);}
+  };
   mesh.rotation.x=-Math.PI/2;mesh.renderOrder=2;scene.add(mesh);
   let last=-10;
   const update=(time,boat,speed,heading,sun,day,under)=>{
@@ -114,6 +128,10 @@ export function makeOcean(scene){
     const power=Math.min(1,Math.abs(speed)/6);u.bow.value.set(boat.x,boat.z,heading,power);
     if(time-last>.24){last=time;const trail=u.trail.value;for(let i=trail.length-1;i>0;i--)trail[i].copy(trail[i-1]);
       trail[0].set(boat.x+Math.sin(heading)*2.5,boat.z+Math.cos(heading)*2.5,power);}
+  };
+  update.setInland=value=>{
+    if(value===inland)return;
+    inland=value;geo.setIndex(inland?coarseIndex:fullIndex);
   };
   update.setBatterySaver=enabled=>{
     const size=enabled?192:resolution;

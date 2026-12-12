@@ -167,6 +167,37 @@ export function sailor(profile={},emitStroke){
     const hand=poseArm(i);
     body.getWorldQuaternion(bodyRotation);grip.getWorldQuaternion(wristRotation);
     hand.quaternion.identity().slerp(bodyRotation.invert().multiply(wristRotation),amount);  },
+  climbPose(phase){
+    for(let i=0;i<2;i++){
+      const beat=Math.sin(phase+i*Math.PI);
+      arms[i].rotation.set(-1.85-.34*beat,0,i?.08:-.08);
+      legs[i].rotation.x=-.24-.22*beat;
+      legs[i].userData.shin.rotation.x=.32+.21*beat;
+    }
+  },
+  jumpPose(){
+    for(let i=0;i<2;i++){
+      arms[i].rotation.x=-.56+i*.19;
+      legs[i].rotation.x=-.42+i*.19;
+      legs[i].userData.shin.rotation.x=.66-i*.25;
+    }
+  },
+  marinePose(){
+    body.position.y-=.33;
+    body.rotation.x=.61;
+    for(let i=0;i<2;i++){
+      const side=i?1:-1;
+      arms[i].rotation.set(-.52,0,side*.58);
+      legs[i].rotation.set(.36,0,side*.55);
+      legs[i].userData.shin.rotation.x=-.46;
+    }
+  },
+  glidePose(){
+    for(let i=0;i<2;i++){
+      arms[i].rotation.set(-.12,0,i?1.36:-1.36);
+      legs[i].rotation.z=i?.17:-.17;
+    }
+  },
   animate(t,dt,{stride=0,grip=0,swimming=false,dive=0}={}){
     const {damp,lerp,smoothstep}=T.MathUtils;
     gait=damp(gait,swimming?0:stride,stride>gait?10:13,dt);
@@ -218,6 +249,7 @@ export function sailor(profile={},emitStroke){
     }  }};
 }
 
+import {castleFloor,highlandBlocked,trailObstacleTop} from './highland/ground.js';
 const roomNames=['Harbormaster’s cottage','Chartmaker’s cottage','Fisher’s cottage'];
 function makeRoom(index){
   const paint=[0x598a82,0x7289a5,0xbd8468][index];
@@ -251,8 +283,8 @@ function ground(x,z){
   }
   return y;
 }
-function passable(x,z){
-  if(Math.hypot(x,z)>118||!onDeck(x,z)&&obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.12))return false;
+function passable(x,z,feet=bed(x,z)){
+  if(x < -146||x>248||Math.abs(z)>144||highlandBlocked(x,z,feet)||!onDeck(x,z)&&obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.12))return false;
   return !cottages.some(h=>{const [u,v]=local(x,z,h);return Math.abs(u)<2.29&&Math.abs(v)<1.78;});
 }
 // Search outward from the hull so any reachable coastline can serve as a landing.
@@ -287,6 +319,7 @@ export function explorer(scene,boat,emitStroke){
     });
     return {group,hinge,spindle,grips};
   });
+  let jump=0,jumpSpeed=0,jumpHeld=false;
   let passage=null,aboard=false,room=-1,walking=false,swimming=false,diveDepth=0;
   function point(i,x,z){
     const p=houses[i].group.localToWorld(new T.Vector3(x,.32,z));
@@ -406,7 +439,13 @@ export function explorer(scene,boat,emitStroke){
     return nearBoat()?'Board boat':'';
   }
   let eyeMode=false;
-  return {get player(){return player;},dress(profile){
+  return {ridePose(t,dt,mode,phase,atPerch,species){
+    swimming=false;diveDepth=0;walking=false;
+    avatar.animate(t,dt,{grip:mode==='animal'?.72:Number(mode==='flight')});
+    if(mode==='climb'&&!atPerch)avatar.climbPose(phase);
+    if(mode==='glide')avatar.glidePose();
+    if(['Turtle','Dolphin','Shark'].includes(species))avatar.marinePose();
+  },get player(){return player;},dress(profile){
     const old=player;avatar=sailor(profile,emitStroke);player=avatar.root;
     player.position.copy(old.position);player.quaternion.copy(old.quaternion);old.parent.add(player);old.removeFromParent();
     const mats=new Set();old.traverse(o=>{if(o.isMesh){o.geometry.dispose();mats.add(o.material);}});mats.forEach(m=>m.dispose());
@@ -429,16 +468,16 @@ export function explorer(scene,boat,emitStroke){
       else{beginTransfer(true);}
       walking=false;return true;
     },
-    update(forward,left,dt,t,vertical=0){
+    update(forward,left,dt,t,vertical=0,sprint=false,jumpKey=false){
       walking=false;
       if(passage){animatePassage(dt,t);return;}
       if(transfer){animateTransfer(dt,t);return;}
       let stride=0;
       if(!aboard&&(forward||left)){
-        const p=player.position,pace=swimming?2.25:3.3;
+        const p=player.position,pace=swimming?2.25:sprint?6.9:3.3;
         const previousX=p.x,previousZ=p.z,step=pace*dt/Math.max(1,Math.hypot(forward,left));
         const allowed=room<0?(x,z)=>{
-          if(!passable(x,z)||(diveDepth>.3&&onDeck(x,z)))return false;
+          if(!passable(x,z,p.y)||(diveDepth>.3&&onDeck(x,z)))return false;
           if(ground(x,z)>=.14)return true;
           const dx=x-boat.position.x,dz=z-boat.position.z,a=boat.rotation.y;
           return Math.abs(dx*Math.cos(a)-dz*Math.sin(a))>1.4||Math.abs(dx*Math.sin(a)+dz*Math.cos(a))>2.95;
@@ -446,7 +485,9 @@ export function explorer(scene,boat,emitStroke){
           const [u,v]=local(x,z,cottages[room]);
           return Math.abs(u)<1.86&&Math.abs(v)<1.38&&!(v<-.25&&u<-.70)&&!(v<-.75&&u>.16&&u<1.6);
         };
-        const x=p.x-left*step,z=p.z-forward*step;
+        const grade=p.x>50&&!swimming?Math.max(0,(bed(p.x-left*.4,p.z-forward*.4)-bed(p.x,p.z))/.4):0;
+        const climb=1/(1+.65*grade);
+        const x=p.x-left*step*climb,z=p.z-forward*step*climb;
         if(room<0){
           const i=door();
           if(i>=0){
@@ -464,15 +505,24 @@ export function explorer(scene,boat,emitStroke){
         }
       }
       if(!aboard&&room<0){
-        const p=player.position,surface=wave(p.x,p.z,t),floor=ground(p.x,p.z);
+        const p=player.position,surface=wave(p.x,p.z,t),propTop=trailObstacleTop(p.x,p.z);
+        const floor=Math.max(ground(p.x,p.z),castleFloor(p.x,p.z,p.y),jump===0&&p.y>=propTop-.045?propTop:-Infinity);
         swimming=!onDeck(p.x,p.z)&&surface-floor>(swimming?.57:.78);
         const floatHeight=surface-(walking?.70:.88);
         const maxDepth=Math.max(0,floatHeight-floor-.16);
         diveDepth=swimming?T.MathUtils.clamp(diveDepth+vertical*1.65*dt,0,maxDepth):0;
         const target=swimming?Math.max(floor+.08,floatHeight-diveDepth):floor;
-        p.y=T.MathUtils.damp(p.y,target,12,dt);
+        if(jumpKey&&!jumpHeld&&!swimming&&jump===0)jumpSpeed=5.3;
+        jumpHeld=jumpKey;
+        const previous=jump;
+        jump=swimming?0:Math.max(0,jump+jumpSpeed*dt);
+        jumpSpeed=jump>0?jumpSpeed-13*dt:0;
+        const nextY=T.MathUtils.damp(p.y-previous,target,18,dt)+jump;
+        if(previous>0&&jump<=previous&&p.y>=propTop&&nextY<propTop){p.y=propTop;jump=jumpSpeed=0;}
+        else p.y=nextY;
       }
       avatar.animate(t,dt,{stride:swimming?Math.max(stride,Math.abs(vertical)*.7):stride,grip:Number(aboard),swimming,dive:T.MathUtils.smoothstep(diveDepth,0,.65)});
+      if(!aboard&&!swimming&&jump>0)avatar.jumpPose();
     }
   };
 }
