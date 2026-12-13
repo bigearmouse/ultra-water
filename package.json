@@ -1,20 +1,25 @@
 {
-  "name": "gelatin-game-engine",
+  "name": "maxs-wonder-cay",
   "version": "1.0.0",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:windows": "npm run build && node desktop/package.mjs"
   },
   "keywords": [],
   "author": "",
   "license": "MIT",
-  "description": "Gelatin Game Engine",
+  "description": "Max’s Wonder Cay",
   "dependencies": {
     "lil-gui": "^0.21.0",
     "three": "^0.186.1"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "electron": "45.7.0",
+    "png-to-ico": "^3.0.2",
+    "rcedit": "^5.0.2",
     "vite": "^8.3.5"
   },
   "type": "module",

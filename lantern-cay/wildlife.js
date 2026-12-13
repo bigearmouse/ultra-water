@@ -236,6 +236,7 @@ export function makeWildlife(scene){
   const turtles=animals.filter(animal=>animal.kind==='turtle');
   for(const turtle of turtles)turtle.ride={kind:'Turtle',animal:turtle,get model(){return turtle.m;}};
   return Object.assign(update,{
+    raceMount:kind=>animals.find(a=>a.ride?.kind===kind)?.ride,
     nearbyMarineRide(p){
       let nearest=null,best=Infinity;
       for(const a of animals){

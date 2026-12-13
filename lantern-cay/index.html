@@ -1,11 +1,11 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#173d42"><title>Lantern Cay · Island voyage</title><link rel="stylesheet" href="./style.css"></head><body>
-<canvas id="sea" aria-label="Lantern Cay sailing game" tabindex="0"></canvas>
-<output id="fps" aria-label="Frames per second" aria-live="off">— FPS</output><header><div class="identity"><span class="signal" aria-hidden="true"></span><div><h1>Lantern Cay</h1><span class="subtitle">Harbor survey</span></div></div>
-<nav><button id="crew" aria-expanded="false">Crew</button><button id="saver" title="Battery saver" aria-label="Battery saver" aria-pressed="false">Saver off</button><button id="sound" aria-pressed="true">Sound on</button><button id="light" title="Change the time of day">☀ <span>Daylight</span></button><button id="chart" aria-expanded="false">⌖ Chart</button></nav></header>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#173d42"><link rel="icon" href="./cay.svg"><title>Max’s Wonder Cay · Island voyage</title><link rel="stylesheet" href="./style.css"></head><body>
+<canvas id="sea" aria-label="Max’s Wonder Cay sailing game" tabindex="0"></canvas>
+<output id="fps" aria-label="Frames per second" aria-live="off">— FPS</output><header><div class="identity"><img class="crest" src="./cay.svg" alt=""><div><h1>Max’s Wonder Cay</h1><span class="subtitle">Harbor survey</span></div></div>
+<nav><button id="menu-button" aria-label="Game menu" title="Menu (Esc)">☰</button><button id="crew" aria-expanded="false">Crew</button><button id="saver" title="Battery saver" aria-label="Battery saver" aria-pressed="false">Saver off</button><button id="sound" aria-pressed="true">Sound on</button><button id="light" title="Change the time of day">☀ <span>Daylight</span></button><button id="chart" aria-expanded="false">⌖ Chart</button></nav></header>
 <section id="lobby" hidden aria-label="Multiplayer harbor">
   <h2>Harbor crew</h2><p id="crew-status">Join the harbor to sail together.</p>
   <details id="wardrobe"><summary>Customize skipper and boat</summary><label>Nickname<input id="nickname" maxlength="18" placeholder="Automatic"></label><div id="crew-options"></div></details>
-  <ul id="crew-list"></ul><div class="crew-controls">
+  <div id="race-picker" hidden><label>Activity <select id="crew-activity"><option value="race">Race</option><option value="explore">Explore</option></select></label> <label>Terrain <select id="race-type"><option>Water</option><option>Land</option><option>Air</option></select></label> <label>Travel as <select id="race-ride"></select></label></div><ul id="crew-list"></ul><div class="crew-controls">
     <button id="join-harbor">Join harbor</button><button id="ready-race" hidden>Ready to race</button>
     <button id="start-race" hidden>Start race</button><button id="leave-harbor" hidden>Leave harbor</button>
   </div>
@@ -17,11 +17,3 @@
 <div class="keys" id="keys">W/S throttle · A/D helm · C camera</div>
 <div class="pad"><div id="stick" role="group" aria-label="Movement joystick"><span aria-hidden="true"></span></div><button hidden data-key="ShiftLeft">Run</button><span id="flight-pad" hidden><button hidden data-flight data-key="KeyZ">Power +</button><button hidden data-flight data-key="KeyX">Power −</button><button hidden data-flight data-key="KeyQ">Yaw L</button><button hidden data-flight data-key="KeyF">Yaw R</button></span><button hidden data-key="KeyF" aria-label="Dive deeper">Dive</button><button hidden data-key="Space" aria-label="Swim up">Rise</button></div>
 <script type="module" src="./main.js"></script></body></html>
-
-
-
-
-
-
-
-

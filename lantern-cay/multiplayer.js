@@ -1,18 +1,27 @@
+import {raceTrail} from './race-trail.js';
+import {raceStatus} from './race-status.js';
 import {sailingShip} from './sailing.js';
 import {applyBoatStyle,updateDefaultHull,updateSailRig} from './boat-styles.js';
 import * as T from 'three';
 import {animateMarineRide,marineRides} from './wildlife.js';
 import {animateWolf} from './highland/wolf-gait.js';
 import {sailor} from './explorer.js';
-import {course,grid} from './regatta.js';
+import {bed} from './world.js';
+import {courses,rides,grid} from './regatta.js';
 
-import {crewColors as colors,choices} from './crew-profile.js';
+import {crewColors as colors,choices,appearanceKeys} from './crew-profile.js';
 import {sculpture} from './world.js';
 const el=id=>document.getElementById(id);
 function flagTexture(name,slot){
   const canvas=document.createElement('canvas');canvas.width=256;canvas.height=64;
   const ctx=canvas.getContext('2d');ctx.fillStyle=colors[slot];ctx.fillRect(0,0,256,64);
   ctx.fillStyle=colors[slot];ctx.fillRect(0,0,12,64);ctx.fillStyle='#163638';ctx.font='bold 34px sans-serif';ctx.fillText(name,10,45,236);
+  if(name==='FINISH'){
+    for(let row=0;row<4;row++)for(let col=0;col<4;col++){
+      ctx.fillStyle=(row+col)%2?'#172327':'#fff';
+      ctx.fillRect(192+col*16,row*16,16,16);
+    }
+  }
   const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;
   return texture;
 }
@@ -40,7 +49,8 @@ function profileForm(){
   const nickname=el('nickname');nickname.value=saved.name||'';
   for(const [key,items] of Object.entries(choices)){
     const label=document.createElement('label'),select=document.createElement('select');
-    label.textContent=labels[key];select.name=key;select.add(new Option('Automatic',''));
+    label.textContent=labels[key];select.name=key;
+    select.add(new Option(appearanceKeys.includes(key)?'Random on join':'Automatic',''));
     items.forEach((item,i)=>select.add(new Option(item,String(i))));select.value=saved[key]??'';
     label.append(select);options.append(label);
   }
@@ -50,26 +60,43 @@ function profileForm(){
     localStorage.setItem('cay-crew-profile',JSON.stringify(result));return result;
   };
 }export function multiplayer(scene,pilot,boat,boatModel,launchAt,emitStroke,highland,activities,reef){
+  const trail=raceTrail(scene);
   const readProfile=profileForm();let removeMyRig=null;
   let session=null,race=null,racer=null,players=[],gridId=null,offset=0,next=0,busy=false;
   const remote=new Map(),position=new T.Vector3();
   const gate=new T.Mesh(new T.TorusGeometry(3.7,.10,8,56),new T.MeshBasicMaterial({color:0xffbd54}));
   gate.rotation.x=Math.PI/2;gate.visible=false;scene.add(gate);
+  const type=el('race-type'),ride=el('race-ride'),activity=el('crew-activity');
+  let lastTrip=null;
+  activity.onchange=renderLobby;
+  function setChoices(){ride.replaceChildren(...rides[type.value].map(name=>new Option(name,name)));}
+  type.onchange=setChoices;setChoices();
+  const marker=nameFlag('START',0);
+  marker.scale.set(9,2.25,1);scene.add(marker);marker.visible=false;
+  const line=new T.Mesh(new T.BoxGeometry(12,.18,.55),new T.MeshBasicMaterial({color:0xffffff}));
+  scene.add(line);line.visible=false;
   function info(message){el('crew-status').textContent=message;}
   function renderLobby(){
     el('wardrobe').hidden=!!session;
     el('join-harbor').hidden=!!session;el('leave-harbor').hidden=!session;
     const me=players.find(p=>p.id===session?.id);
-    el('ready-race').hidden=!session||!!race||!pilot.aboard;
-    el('ready-race').textContent=me?.ready?'Cancel ready':'Ready to race';
-    el('start-race').hidden=!!race||!me?.ready||players.filter(p=>p.ready).length<2;
+    const exploring=activity.value==='explore';
+    const unavailable=!!race&&(!exploring||racer?.finish===null);
+    el('race-picker').hidden=!session||racer?.finish===null;
+    activity.disabled=type.disabled=ride.disabled=!!me?.ready;
+    el('ready-race').hidden=!session||unavailable;
+    const loading=!me?.ready&&!activities.raceReady(ride.value);
+    el('ready-race').disabled=loading;
+    el('ready-race').textContent=loading?'Loading ride…':me?.ready?'Cancel ready':exploring?'Ready to explore':'Ready to race';
+    el('start-race').hidden=unavailable||!me?.ready;
+    el('start-race').textContent=exploring?'Start exploring':'Start race';
     el('crew').textContent=session?'Crew · '+players.length:'Crew';
-    const list=players.map(p=>p.name+(p.id===session?.id?' (you)':'')+(p.ready?' · ready':'')).join('|');
+    const list=players.map(p=>p.name+(p.id===session?.id?' (you)':'')+(p.ready?' · '+p.type+' '+(p.activity==='explore'?'exploration':'race')+' ready':'')).join('|');
     if(el('crew-list').dataset.list!==list){
       el('crew-list').dataset.list=list;
       el('crew-list').replaceChildren(...players.map(p=>{
         const li=document.createElement('li');li.style.color=colors[p.profile.color];
-        li.textContent=p.name+(p.id===session?.id?' (you)':'')+(p.ready?' · ready':'');return li;
+        li.textContent=p.name+(p.id===session?.id?' (you)':'')+(p.ready?' · '+p.type+' '+(p.activity==='explore'?'exploration':'race')+' ready':'');return li;
       }));
     }
   }
@@ -82,12 +109,27 @@ function profileForm(){
   }
   function reset(){
     for(const id of remote.keys())remove(id);
-    session=null;race=racer=gridId=null;players=[];gate.visible=false;el('race-status').hidden=true;renderLobby();
+    highland.collisions.setPeers([],null);
+    trail(null);
+    session=null;race=racer=gridId=null;players=[];marker.visible=line.visible=gate.visible=false;el('race-status').hidden=true;renderLobby();
   }
   function accept(data){
     players=data.players;race=data.race;racer=race?.entries.find(e=>e.id===session.id);
+    highland.collisions.setPeers(players,session.id);
     offset=data.now-Date.now();
-    if(racer&&gridId!==race.id){gridId=race.id;launchAt(grid(racer.lane));el('lobby').hidden=true;el('crew').setAttribute('aria-expanded','false');}
+    let departure;
+    if(racer&&gridId!==race.id){gridId=race.id;departure={...racer,type:race.type};}
+    if(data.trip&&data.trip.id!==lastTrip){lastTrip=data.trip.id;departure=data.trip;}
+    if(data.trip)racer=null;
+    if(departure){
+      const [gx,gz]=courses[departure.type][0],x=gx+(departure.lane-2.5)*(departure.type==='Land'?3.4:1.5),z=gz+12;
+      launchAt(departure.ride==='Boat'?[x,z]:grid(departure.lane));
+      if(departure.ride!=='Boat'){
+        pilot.startRaceOnFoot(x,departure.type==='Air'?55:Math.max(0,bed(x,z)),z);
+        activities.startRace(departure.ride,pilot.player,departure===data.trip);
+      }
+      el('lobby').hidden=true;el('crew').setAttribute('aria-expanded','false');
+    }
     for(const p of players){
       if(p.id===session.id||!p.state)continue;
       if(!remote.has(p.id)){
@@ -99,7 +141,7 @@ function profileForm(){
       remote.get(p.id).state=p.state;
     }
     for(const id of remote.keys())if(!players.some(p=>p.id===id))remove(id);
-    info(race?'Regatta in progress':!pilot.aboard?'Explore together. Board your boat to race.':'Choose Ready to race. Any ready skipper can start when two or more are ready.');
+    info(race?'Regatta in progress':'Choose an activity, terrain and ride. Ready up together, then one crew member starts.');
     renderLobby();
   }
   function vehiclePose(obj){return [...obj.position.toArray(),obj.rotation.x,obj.rotation.y,obj.rotation.z];}
@@ -111,16 +153,18 @@ function profileForm(){
       mountSpeed:activities.mount?.kind==='Wolf'?activities.mountSpeed:undefined,
       mountAir:activities.mount?.kind==='Wolf'?activities.mountAir:undefined,
       vehicle:activities.mode==='animal'?vehiclePose(activities.mount.model):activities.mode==='flight'?vehiclePose(highland.plane):activities.mode==='surf'?vehiclePose(highland.board):activities.mode==='glide'?vehiclePose(pilot.player):undefined,
-      mode:activities.mode||(pilot.aboard?'helm':pilot.diveDepth>.3?'dive':pilot.swimming?'swim':'walk'),moving:activities.mode==='animal'?activities.rideMoving:pilot.walking};
+      mode:activities.animalSequence?'walk':activities.mode||(pilot.aboard?'helm':pilot.diveDepth>.3?'dive':pilot.swimming?'swim':'walk'),
+      moving:activities.animalSequence?activities.animalSequence.stage==='walk':activities.mode==='animal'?activities.rideMoving:pilot.walking};
   }
   let queued=null;
   async function request(op){
+    if(op==='ready'&&!players.find(p=>p.id===session?.id)?.ready&&!activities.raceReady(ride.value)){info('Loading your race mount. Try again in a moment.');return;}
     if(busy){if(op!=='sync')queued=op;return;}
     if(!session&&op!=='join')return;
     busy=true;
     try{
       const res=await fetch('/api/harbor',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({op,...session,profile:op==='join'?readProfile():undefined,state:state(),raceId:gridId}),signal:AbortSignal.timeout(4500)});
+        body:JSON.stringify({op,...session,activity:activity.value,type:type.value,ride:ride.value,profile:op==='join'?readProfile():undefined,state:state(),raceId:gridId}),signal:AbortSignal.timeout(4500)});
       if(res.status===401){reset();throw Error('Session ended. Join again.');}
       if(!res.headers.get('content-type')?.includes('application/json'))throw Error('Open the multiplayer Wi-Fi link to join.');
       const data=await res.json();if(!res.ok)throw Error(data.error||'Connection failed');
@@ -136,22 +180,26 @@ function profileForm(){
   window.addEventListener('pagehide',()=>{if(session)navigator.sendBeacon('/api/harbor',JSON.stringify({...session,op:'leave'}));});
   function raceHUD(now){
     const active=!!racer&&race.done===null&&racer.finish===null;
-    gate.visible=active;
-    if(active){const [x,z]=course[racer.next];gate.position.set(x,.22,z);}
-    const hud=el('race-status');hud.hidden=!race;
-    if(!race)return;
-    const remaining=Math.ceil((race.start-now)/1000);
-    const ranked=race.entries.filter(e=>e.finish!==null).sort((a,b)=>a.finish-b.finish);
-    if(race.done!==null||racer?.finish!=null)hud.textContent=ranked.length?'Results · '+ranked.map((e,i)=>(i+1)+'. '+e.name+' '+(e.finish/1000).toFixed(1)+'s').join(' · '):'Race ended';
-    else if(remaining>0)hud.textContent='Race starts in '+remaining;
-    else if(active){
-      const dx=gate.position.x-boat.position.x,dz=gate.position.z-boat.position.z;
-      const bearing=Math.atan2(dx,-dz)+boat.rotation.y;
+    const course=courses[race?.type];
+    trail(active?race.type:null,racer?.next);
+    marker.visible=line.visible=gate.visible=active;
+    if(active){const [x,z]=course[racer.next];const y=race.type==='Air'?55:Math.max(0,bed(x,z))+.2;
+      gate.position.set(x,y,z);line.position.copy(gate.position);marker.position.set(x,y+2,z);
+      const label=racer.next===0?'START':racer.next===course.length-1?'FINISH':'GATE '+racer.next;
+      if(marker.userData.label!==label){marker.material.map.dispose();marker.material.map=flagTexture(label,0);marker.userData.label=label;}}
+    const hud=el('race-status');hud.hidden=!race||(!racer&&lastTrip!==null);
+    if(hud.hidden)return;
+    let direction="";
+    if(active){
+      pilot.player.getWorldPosition(position);
+      const dx=gate.position.x-position.x,dz=gate.position.z-position.z;
+      const bearing=Math.atan2(dx,-dz)+(pilot.aboard?boat.rotation.y:pilot.player.rotation.y-Math.PI);
       const arrow=['↑','↗','→','↘','↓','↙','←','↖'][(Math.round(bearing*4/Math.PI)+16)%8];
-      hud.textContent='Race · Gate '+(racer.next+1)+' / '+course.length+' · '+Math.round(Math.hypot(dx,dz))+' m '+arrow;
-    }else hud.textContent='Harbor regatta underway';
+      direction=Math.round(Math.hypot(dx,dz))+' m '+arrow;
+    }
+    hud.textContent=raceStatus(race,racer,now,direction);
   }
-  return {get racing(){return racer&&race.done===null&&racer.finish===null;},
+  return {get course(){return this.racing?courses[race.type]:null;},get nextGate(){return racer?.next;},get racing(){return racer&&race.done===null&&racer.finish===null;},
     get waiting(){return this.racing&&Date.now()+offset<race.start;},
     forEachSwimmer(visit){
       for(const {state,avatar} of remote.values()){
@@ -171,17 +219,22 @@ function profileForm(){
             s.mode==='animal'?highland.animalModel(rideType):
               (rideType==='flight'?highland.plane:rideType==='surf'?highland.board:highland.suit).children[0].clone();
           peer.rideType=peer.ride?rideType:'';
+          peer.eagleFeet=peer.ride?.getObjectByName('EagleFeet');
           if(peer.ride){scene.add(peer.ride);peer.ride.position.fromArray(s.vehicle);}
         }
         if(peer.ride&&s.vehicle){
           peer.ride.position.lerp(position.fromArray(s.vehicle),blend);
           peer.ride.rotation.set(s.vehicle[3],s.vehicle[4],s.vehicle[5],'YXZ');
+          if(peer.eagleFeet)peer.eagleFeet.rotation.x=T.MathUtils.damp(peer.eagleFeet.rotation.x,s.moving?-1.24:0,8,dt);
           if(s.species==='Wolf')animateWolf(peer.ride,s.mountSpeed??(s.moving?4:0),dt,s.mountAir??0);
           else if(marineRides[s.species])animateMarineRide(peer.ride,s.species,t*(s.moving?6:2.3));
           else if(s.mode==='animal')peer.ride.levels[0].object.children.filter(c=>c.name.includes('Limb')).forEach((l,i)=>{
             if(s.species==='Eagle'){
-              l.rotation.y=s.moving?0:(i?1:-1)*1.15;
-              l.rotation.z=(i?1:-1)*(s.moving?.44*Math.sin(t*5):-.6);
+              const side=i?1:-1;
+              l.rotation.order='YXZ';
+              l.rotation.y=side*(s.moving?-.11:-1.46);
+              l.rotation.z=side*(s.moving?.11+.41*Math.sin(t*5):-.13);
+              l.scale.x=s.moving?1:.56;
             }else l.rotation.x=s.moving?.5*Math.sin(t*12+(i===1||i===2?Math.PI:0)):0;
           });
         }
@@ -196,8 +249,9 @@ function profileForm(){
         if(s.mode==='helm'){
           position.set(.24,.68,.02);hull.localToWorld(position);avatar.root.position.copy(position);avatar.root.rotation.y=hull.rotation.y+Math.PI;
         }else{avatar.root.position.lerp(position.fromArray(s.avatar),blend);const delta=s.avatar[3]-avatar.root.rotation.y;avatar.root.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*blend;}
-        avatar.animate(t,dt,{stride:Number(s.moving),grip:s.mode==='animal'?.72:Number(s.mode==='helm'||s.mode==='flight'),swimming:s.mode==='swim'||s.mode==='dive',dive:Number(s.mode==='dive')});
+        avatar.animate(t,dt,{helicopter:s.mode==='helicopter',stride:Number(s.moving),grip:s.mode==='animal'?.72:Number(s.mode==='helm'||s.mode==='flight'),swimming:s.mode==='swim'||s.mode==='dive',dive:Number(s.mode==='dive')});
         if(s.mode==='climb')avatar.climbPose(t*6);
+        if(s.mode==='fishing')avatar.fishingPose(t,'wait');
         if(marineRides[s.species])avatar.marinePose();
         if(s.mode==='glide'){
           avatar.glidePose();

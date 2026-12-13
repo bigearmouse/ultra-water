@@ -7,6 +7,65 @@ def arch(shape,x,y,z,r,thickness,color):
         face=[(x+rad*cos(t),y+rad*sin(t),z) for rad,t in [(r,a),(r+thickness,a),(r+thickness,b),(r,b)]]
         shape.part(face+[(u,v,w-.18) for u,v,w in face],[(0,1,2,3),(4,7,6,5),(0,4,5,1),(1,5,6,2),(2,6,7,3),(3,7,4,0)],color if k%3 else 'd7c9ab')
 
+
+def slate_roof(shape,x,z,profile):
+    shape.rings(x,z,[(y,r,r) for y,r in profile],'364c51',48)
+    slate=['485e67','506b72','3d565e','597279','47636b','3a5359']
+    bands=[]
+    for (y,r),(next_y,next_r) in zip(profile[1:-1],profile[2:]):
+        for i in range(3):
+            t=i/3
+            bands.append((y+(next_y-y)*t,r+(next_r-r)*t))
+    bands.append(profile[-1])
+    for row,((y,r),(top,rim)) in enumerate(zip(bands,bands[1:])):
+        n=28 if r>1.40 else 20 if r>.62 else 12
+        for i in range(n):
+            a=tau*(i+.51*(row%2)+.04)/n
+            b=tau*(i+.51*(row%2)+.96)/n
+            m=(a+b)*.5
+            shape.part([(x+rt*cos(t),h,z+rt*sin(t))
+                        for h,rad in ((y-.032,r+.032),(top-.009,rim+.024))
+                        for t,rt in ((a,rad),(m,rad+.016),(b,rad))],
+                       [(0,3,4,1),(1,4,5,2)],slate[(i*17+row*13+i*row)%len(slate)])
+
+
+def lancet(shape,x,y,z,trim):
+    """A recessed, leaded window with a stone sill and arch."""
+    w=.29
+    outline=[(x-w,y-.50,z),(x+w,y-.50,z),(x+w,y+.13,z),(x+w*.78,y+.36,z),
+             (x,y+.70,z),(x-w*.78,y+.36,z),(x-w,y+.13,z)]
+    shape.part(outline,[tuple(range(len(outline)))],'3c5454')
+    for j in range(3):
+        for i in range(2):
+            px=x+(.104 if i else -.104)
+            py=y-.335+.186*j
+            shape.part([(px,py-.09,z+.018),(px+.103,py,z+.018),
+                        (px,py+.09,z+.018),(px-.103,py,z+.018)],[(0,1,2,3)],
+                       ['608487','8b9a87','b59964','537778','718c86','b8a16a'][j*2+i])
+    shape.tube((x,y-.49,z+.025),(x,y+.57,z+.025),.022,.018,'38494a',6)
+    for i in range(2,6):
+        a,b=outline[i],outline[i+1]
+        shape.tube(a,b,.047,.047,trim,8)
+    for side in (-1,1):
+        shape.dressed_stone(x+side*.303,y-.18,z,.095,.68,.11,trim)
+    shape.dressed_stone(x,y-.55,z,.78,.14,.25,trim)
+
+
+def courtyard_inlay(shape,z):
+    shape.rings(0,z,[(.002,1.57,1.57),(.039,1.55,1.55)],'a89e85',48)
+    shape.rings(0,z,[(.041,1.44,1.44),(.046,1.44,1.44)],'536b69',48)
+    shape.rings(0,z,[(.046,1.32,1.32),(.050,1.32,1.32)],'b2ab91',48)
+    for i in range(8):
+        a=i*tau/8
+        radius=1.2 if i%2==0 else .83
+        tip=(radius*cos(a),.053,z+radius*sin(a))
+        center=(0,.053,z)
+        for side,color in [(-1,'526e6c'),(1,'818773')]:
+            b=a+side*.30
+            shape.part([center,tip,(.43*cos(b),.053,z+.43*sin(b))],[(0,1,2)],color)
+    shape.rings(0,z,[(.053,.155,.155),(.059,.144,.144)],'be9758',16)
+
+
 def tower(shape,walls,x,z,roofed):
     n=32
     for i in range(n):
@@ -38,11 +97,10 @@ def tower(shape,walls,x,z,roofed):
         a=tau*(k+.5)/5
         shape.oval(x+2.26*sin(a),4.42,z+2.26*cos(a),.12,.49,.12,'454f50',10)
     if roofed:
-        for j in range(6):
-            r=2.87-j*.42;y=5.62+j*.51
-            shape.rings(x,z,[(y,r,r),(y+.11,r+.02,r+.02),(y+.65,max(.13,r-.56),max(.13,r-.56))],
-                        ['415e65','4a6970','45626a'][j%3],20)
-        shape.oval(x,8.94,z,.17,.20,.17,'d0aa69')
+        profile=[(5.57,2.65),(5.72,2.74),(5.9,2.65),(6.25,2.37),(6.67,1.91),
+                 (7.11,1.47),(7.67,1.01),(8.17,.65),(8.61,.35),(8.93,.14)]
+        slate_roof(shape,x,z,profile)
+        shape.oval(x,8.94,z,.16,.20,.16,'d0aa69')
 
 def field(shape):
     # Barrel-vaulted corrugated hangar, with exposed trusses at its open mouth.
@@ -56,8 +114,33 @@ def field(shape):
         for i in range(12):
             shape.tube(roof(pi*i/12,z),roof(pi*(i+1)/12,z),.045,.045,'e3c4a0',7)
     shape.tube((3.68,3.17,8.76),(9.72,3.17,8.76),.065,.065,'565c55')
+    for j in range(11):
+        y=.27+.245*j
+        shape.tube((4.07,y,15.045),(9.32,y,15.045),.024,.024,'708783',6)
+    for x in (4.1,6.7,9.3):
+        shape.box(x,1.62,15.085,.103,3.01,.114,'d6bd96')
+    for x in (5.44,7.96):
+        shape.box(x,2.20,15.13,1.53,.74,.11,'d9c4a4')
+        shape.box(x,2.21,15.194,1.34,.56,.038,'4b727a')
+        shape.box(x,2.21,15.23,.04,.56,.038,'d0c3a6')
+        shape.box(x,1.81,15.13,1.66,.092,.23,'d2bb93')
     for x in (4.3,5.5,7.9,9.1):
         shape.tube((x,3.18,8.8),(cx,4.61,8.8),.035,.035,'656e65')
+    for side in (-1,1):
+        x=4.1 if side<0 else 9.3
+        exterior=x+side*.17
+        for j in range(12):
+            y=.26+j*.241
+            shape.tube((exterior,y,9.01),(exterior,y,14.93),.025,.025,
+                       ['6b8584','829896','78928e'][j%3],6)
+        for z in (9.07,11.02,13.04,14.94):
+            shape.box(exterior,.17,z,.2,.27,.16,'907e65')
+            shape.box(exterior,1.63,z,.11,2.99,.096,'d6bd96')
+        for z in (10.02,12.03,14.01):
+            shape.box(exterior+side*.057,2.28,z,.075,.64,1.25,'dfc7a3')
+            shape.box(exterior+side*.102,2.29,z,.043,.46,1.07,'4a727a')
+            shape.box(exterior+side*.128,2.29,z,.031,.47,.042,'c4bba3')
+            shape.box(exterior+side*.14,1.96,z,.23,.077,1.35,'e1cba6')
     # Octagonal glazed lantern atop the operations tower.
     shape.rings(6.8,-4,[(3.85,1.43,1.43),(4.13,1.83,1.83),(4.28,1.83,1.83)],'f0d7ae',12)
     shape.rings(6.8,-4,[(4.26,1.53,1.53),(5.31,1.76,1.76)],'3e6977',12)

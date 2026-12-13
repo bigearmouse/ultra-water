@@ -1,6 +1,6 @@
-# Ultra Water
+# Max’s Wonder Cay
 
-Real-time ocean renderer for three.js (WebGL2), with a demo island scene.
+Explore islands, ride wildlife and race over land, sea and sky. See [Windows build instructions](desktop/README.md) for the standalone game.
 
 ```bash
 npm install

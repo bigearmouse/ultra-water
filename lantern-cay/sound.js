@@ -1,12 +1,17 @@
 export function soundscape(button){
   let ctx,master,surf,windFilter,motor,motorGain,noise,nextStep=0;
+  let level=.48;
+  window.addEventListener('cay-volume',e=>{
+    level=e.detail*.6;
+    if(master&&!muted)master.gain.setTargetAtTime(level,ctx.currentTime,.04);
+  });
   let muted=localStorage.getItem('cay-muted')==='yes';
   function label(){button.textContent=muted?'Sound off':'Sound on';button.setAttribute('aria-pressed',String(!muted));}
   function unlock(){
     if(muted)return;
     if(!ctx){
       const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;
-      ctx=new Audio();master=ctx.createGain();master.gain.value=.48;master.connect(ctx.destination);
+      ctx=new Audio();master=ctx.createGain();master.gain.value=level;master.connect(ctx.destination);
       noise=ctx.createBuffer(1,ctx.sampleRate*3,ctx.sampleRate);
       const data=noise.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
       const wind=ctx.createBufferSource();wind.buffer=noise;wind.loop=true;
@@ -18,7 +23,7 @@ export function soundscape(button){
     if(ctx.state==='suspended')ctx.resume().catch(()=>{});
   }
   button.onclick=()=>{muted=!muted;localStorage.setItem('cay-muted',muted?'yes':'no');unlock();
-    if(master)master.gain.setTargetAtTime(muted?0:.48,ctx.currentTime,.04);label();};
+    if(master)master.gain.setTargetAtTime(muted?0:level,ctx.currentTime,.04);label();};
   window.addEventListener('pointerdown',unlock);window.addEventListener('keydown',unlock);label();
   return (pilot,speed,t,underSail)=>{
     if(!ctx||muted||ctx.state!=='running')return;
@@ -36,6 +41,3 @@ export function soundscape(button){
     }
   };
 }
-
-
-

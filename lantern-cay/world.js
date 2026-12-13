@@ -11,6 +11,7 @@ export const islands=[
 ];
 export const cottages=[[-16,-10,1,-.27],[-22,-12,.82,.49],[-20,-6,.74,.13]];
 export const obstacles=[{x:17,z:-35,r:1.65}];
+export const cargo=[[-8.55,-7.54],[-7.8,-7.54],[-7.05,-7.54]];
 export function onDeck(x,z,margin=0){
   return (x>=-11.2-margin&&x<=-3.38+margin&&Math.abs(z+7)<=1.02+margin)||
     (Math.abs(x+4.36)<=1.02+margin&&z>=-15.68-margin&&z<=-7.96+margin);
@@ -24,7 +25,9 @@ function harborBed(x,z){
     const edge=1+.06*Math.sin(3*Math.atan2(v,u)+a.x)+.045*Math.sin(5*Math.atan2(v,u));
     y=Math.max(y,a.h*(1-(u*u+v*v)/edge));
   }
-  return y;
+  // Grade the beach below the planks, feathering back into the village path.
+  const distance=Math.hypot(Math.max(0,Math.abs(x+7.3)-3.9),Math.max(0,Math.abs(z+7)-1.05));
+  return T.MathUtils.lerp(Math.min(y,.76),y,T.MathUtils.smoothstep(distance,0,1.4));
 }
 let seed=43817;
 export function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
@@ -92,6 +95,18 @@ export function makeLand(scene,craft){
     rod([lx,base+6,lz],[lx,base+7.25,lz],.88,.88,0xffcd74);
     for(let i=0;i<8;i++){const a=i*Math.PI/4;rod([lx+.9*Math.cos(a),base+6,lz+.9*Math.sin(a)],[lx+.9*Math.cos(a),base+7.25,lz+.9*Math.sin(a)],.052,.052,0x37514e);}
     rod([lx,base+7.25,lz],[lx,base+8.43,lz],1.38,.09,0xc25e43);
+    // Gallery rail, brass lantern trim and a finial above the beacon.
+    for(let j=0;j<24;j++){
+      const point=(i,h)=>[lx+1.38*Math.cos(i*Math.PI/12),base+h,lz+1.38*Math.sin(i*Math.PI/12)];
+      if(j%2===0)rod(point(j,6),point(j,6.65),.035,.035,0x284552);
+      for(const h of [6.3,6.65])rod(point(j,h),point(j+1,h),.026,.026,0xffecc2);
+    }
+    for(const h of [6.08,7.18])rod([lx,base+h,lz],[lx,base+h+.07,lz],.95,.95,0xc18b43,24);
+    oval(0xe3ae52,lx,base+8.46,lz,.16,.2,.16);
+    for(const h of [1.15,4.28]){
+      oval(0x89543e,lx,base+h,lz+1.65-h*.082,.3,.43,.09);
+      oval(0x173e51,lx,base+h,lz+1.70-h*.082,.22,.34,.08);
+    }
     for(const a of islands){
       for(let i=0;i<12;i++){
         const angle=i*2.4, r=.52+.33*rand(),x=a.x+a.rx*Math.cos(angle)*r,z=a.z+a.rz*Math.sin(angle)*r;
@@ -118,8 +133,22 @@ export function makeLand(scene,craft){
       const a=i*Math.PI/8,b=(i+1)*Math.PI/8,r=.20+.042*k;
       rod([-6.3+r*Math.cos(a),.98,-6.5+r*Math.sin(a)],[-6.3+r*Math.cos(b),.98,-6.5+r*Math.sin(b)],.028,.028,0xd5b67c,5);
     }
-    for(const [x,z] of [[-8,-7.5],[-9,-6.8],[-7,-7.4]]){
-      box(0xac7648,x,1.27,z,.64,.69,.6);for(const s of [-1,1])box(0x604f3c,x+s*.22,1.27,z,.055,.72,.64);
+    for(const [x,z] of cargo){
+      box(0x70442f,x,1.26,z,.61,.61,.57);
+      for(let i=-2;i<=2;i++){
+        const wood=i%2?0xc78d53:0xb57943;
+        box(wood,x+i*.123,1.58,z,.116,.035,.59);
+        for(const s of [-1,1]){
+          box(wood,x,1.26+i*.122,z+s*.291,.62,.113,.024);
+          box(wood,x+s*.31,1.26+i*.122,z,.024,.113,.58);
+        }
+      }
+      for(const s of [-1,1]){
+        box(0x364848,x+s*.24,1.27,z,.052,.69,.623);
+        for(const h of [1.02,1.52])oval(0xf4c58b,x+s*.24,h,z+.315,.014,.014,.009);
+      }
+      box(0xffdfac,x,1.29,z+.308,.23,.15,.012);
+      for(const s of [-1,1])box(0x236664,x+s*.037,1.29,z+.317,.023,.09,.008,0,0,s*.62);
     }
     for(let i=0;i<170;i++){
       const a=rand()*6.28,r=Math.sqrt(rand())*3.3;

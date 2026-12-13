@@ -1,23 +1,79 @@
 from math import pi, sin, cos, tau
 from mesh import Shape, rgb
-from wildlife_detail import body_profile, eagle_wing, feather, cheek_fur
+from wildlife_detail import eagle_body, eagle_wing, feather
+from mammals import mammal_body, mammal_leg
+
+def blade(shape,x,y,z,a,h,lean,width,color):
+    dx,dz=cos(a),sin(a)
+    shape.part([(x-dz*width,y,z+dx*width),(x+dz*width,y,z-dx*width),
+                (x+dx*lean*.3,y+h*.55,z+dz*lean*.3),
+                (x+dx*lean+dz*width*.45,y+h*.74,z+dz*lean-dx*width*.45),
+                (x+dx*lean*1.5,y+h,z+dz*lean*1.5)],
+               [(0,1,2),(0,2,3),(1,3,2),(2,3,4)],color)
 
 def plant(kind,low):
     s=Shape()
     if kind=='Baobab':
         return baobab(low)
-    for i in range(3 if low else 11):
-        a=i*2.4;r=.15+.027*i;x=r*cos(a);z=r*sin(a);h=.29+.20*(i%3)/2
-        s.part([(x-.045,0,z),(x+.045,0,z),(x+.08,h*.65,z+.04),(x+.14,h,z+.1)],
-               [(0,2,1),(0,3,2)],'769555')
+    for i in range(3 if low else 10):
+        a=i*2.4;r=.075+.032*i;x=r*cos(a);z=r*sin(a);h=.21+.23*(.5+.5*sin(i*2.65))
+        blade(s,x,0,z,a,h,.10+.045*cos(i),.018+.007*(i%3),['68844e','8aa264','a2ae6c'][i%3])
         if kind=='Flowers':
-            x+=.14;z+=.1;n=10
-            rim=[(x+(.105 if k%2==0 else .041)*cos(k*tau/n),h+(.028 if k%2==0 else .012),
-                  z+(.105 if k%2==0 else .041)*sin(k*tau/n)) for k in range(n)]
-            s.part([(x,h,z)]+rim,[(0,1+(j+1)%n,1+j) for j in range(n)],['f1ce6b','cb82a0','f2e4b9'][i%3])
-            center=[(x+.029*cos(k*tau/6),h+.017,z+.029*sin(k*tau/6)) for k in reversed(range(6))]
-            s.part(center,[tuple(range(6))],'dfaa47')
+            dx,dz=.08*cos(a),.08*sin(a)
+            s.branch([((x,0,z),.011),((x+dx*.35,h*.55,z+dz*.35),.009),((x+dx,h,z+dz),.006)],'57783f',5)
+            x+=dx;z+=dz
+            for j in range(5):
+                turn=j*tau/5+a
+                px,pz=cos(turn),sin(turn)
+                s.part([(x,h,z),(x+.052*px-.033*pz,h+.012,z+.052*pz+.033*px),
+                        (x+.095*px,h+.033,z+.095*pz),(x+.052*px+.033*pz,h+.012,z+.052*pz-.033*px),
+                        (x+.052*px,h+.004,z+.052*pz)],[(0,4,1),(1,4,2),(2,4,3),(3,4,0)],
+                       ['f2cf69','cf778f','f0e1be'][i%3])
+            s.oval(x,h+.017,z,.026,.013,.025,'bc8736',7,3)
     return s
+
+def leaflet(shape,x,y,z,angle,length,width,bend,color,low):
+    """Fold the blade gently around a raised midrib."""
+    dx,dz=cos(angle),sin(angle)
+    sections=[(.38,.89)] if low else [(.24,.74),(.52,1),(.77,.60)]
+    vertices=[(x,y,z)]
+    colors=[.72]
+    for t,r in sections:
+        height=y+bend*t+.038*sin(pi*t)
+        for side in (-1,0,1):
+            vertices.append((x+dx*length*t-dz*width*r*side,height-.026*abs(side)*r,
+                             z+dz*length*t+dx*width*r*side))
+            colors.append(1.13 if side==0 else .90+.12*t)
+    tip=len(vertices)
+    vertices.append((x+dx*length,y+bend,z+dz*length))
+    colors.append(1.03)
+    faces=[(0,2,1),(0,3,2)]
+    for i in range(1,tip-3,3):
+        faces.extend([(i,i+1,i+4,i+3),(i+1,i+2,i+5,i+4)])
+    faces.extend([(tip-3,tip-2,tip),(tip-2,tip-1,tip)])
+    start=len(shape.vertices)
+    first_face=len(shape.faces)
+    shape.part(vertices,faces,color)
+    shape.smooth_faces.extend(range(first_face,len(shape.faces)))
+    pigment=rgb(color)
+    shape.colors[start:]=[tuple(c*light for c in pigment[:3])+(1,) for light in colors]
+
+
+def canopy(shape,x,y,z,angle,low):
+    # A baobab leaf is palmate. Each spray spreads five tapered leaflets from one stem.
+    greens=['4f7743','5e8848','6a924e','7a9d54','8aab59','5e8451']
+    for i in range(4 if low else 6):
+        a=angle+i*2.39996
+        r=.14+.105*(i%4)
+        tx,tz=x+r*cos(a),z+r*sin(a)
+        ty=y+.09*sin(i*1.9+angle)+.16*(i%3)/2
+        if not low:
+            shape.tube((x,y-.055,z),(tx,ty,tz),.013,.006,'748047',5)
+        for j in range(-2,3):
+            size=(.38 if low else .32)+.063*cos(i*2.9+j)-.029*abs(j)
+            spread=a+j*.48+.08*sin(i+j)
+            bend=.09*cos(i*1.3+j*.67)-.06
+            leaflet(shape,tx,ty,tz,spread,size,size*.27,bend,greens[(i*3+j)%len(greens)],low)
 
 def baobab(low):
     s=Shape()
@@ -40,27 +96,49 @@ def baobab(low):
         a=tau*i/(5 if low else 8)
         s.tube((.58*cos(a),.55,.58*sin(a)),(1.39*cos(a),.02,1.39*sin(a)),.27,.038,bark[(i+2)%len(bark)],8)
     count=5 if low else 8
-    leaves=['527854','648653','76965d','88a46b']
     for i in range(count):
         a=i*2.39996
         h=4.72+.24*sin(i*1.8)
         reach=1.83+.5*cos(i*2.1)
         x,z=reach*cos(a),reach*sin(a)
         bend=(x*.53,h-.62,z*.53)
-        s.tube((.19*cos(a),2.85+.18*(i%3),.19*sin(a)),bend,.26,.157,bark[i%6],9)
-        s.tube(bend,(x,h,z),.162,.073,bark[(i+1)%6],8)
-        for j in range(1 if low else 5):
-            b=a+(j-(0 if low else 2))*.43
-            tx=x+.56*cos(b);tz=z+.56*sin(b);ty=h+.29+.20*cos(j*3.1+i)
-            s.tube((x,h,z),(tx,ty,tz),.078,.023,bark[(i+2)%6],6)
-            s.oval(tx,ty+.11,tz,.66,.29,.53,leaves[(i+j)%4],8 if low else 14,4 if low else 7)
-            if not low:
-                s.oval(tx+.25*cos(b),ty+.25,tz+.25*sin(b),.33,.17,.31,leaves[(i+j+1)%4],9,4)
-                s.tube((tx,ty,tz),(tx+.38*cos(b+.7),ty+.13,tz+.38*sin(b+.7)),.044,.013,bark[i%6],5)
-            if not low and i%2==0 and j<2:
-                s.tube((tx,ty,tz),(tx,ty-.48,tz),.021,.013,'63583e',6)
-                s.oval(tx,ty-.53,tz,.072,.145,.071,'a28b5e',9,5)
+        s.branch([((.19*cos(a),2.85+.18*(i%3),.19*sin(a)),.27),
+                  ((x*.31,h-1.04,z*.30),.21),(bend,.156),
+                  ((x*.77,h-.20,z*.79),.119),((x,h,z),.072)],bark[i%6],8 if low else 12)
+        sprays=2 if low else 5
+        for j in range(sprays):
+            b=a+(j-(sprays-1)/2)*.63
+            tx=x+(.41+.08*(j%2))*cos(b);tz=z+(.41+.08*(j%2))*sin(b);ty=h+.29+.18*cos(j*2.2+i)
+            s.branch([((x*.86,h-.15,z*.86),.062),((x,h+.03,z),.053),((tx,ty,tz),.018)],bark[(i+2)%6],7)
+            canopy(s,tx,ty+.09,tz,b,low)
     return s
+
+
+def baobab_fruit():
+    shape=Shape()
+    shape.branch([((-.58,.67,0),.037),((-.21,.65,.015),.027),
+                  ((.12,.58,.060),.018),((.36,.48,.11),.009)],'806447',9)
+    def pod(shape,x,y,z,r):
+        levels=[(-.28,.12),(-.244,.53),(-.188,.84),(-.091,1),(-.005,.88),(.089,.60),(.128,.23)]
+        start=len(shape.colors)
+        rows=[]
+        for j,(height,width) in enumerate(levels):
+            rows.append([(x+.031+r*width*(1+.048*sin(a*5))*cos(a)+.085*height,y+height,
+                          z+.026-r*width*sin(a)) for a in (i*tau/24 for i in range(24))])
+        shape.loft(rows,'b88f50')
+        base=rgb('b88f50')
+        for j in range(len(rows)):
+            for i in range(24):
+                shade=.84+.115*cos(i*tau/24)+.019*j+.041*sin(i*2.2+j)
+                shape.colors[start+j*24+i]=tuple(c*shade for c in base[:3])+(1,)
+    for x,y,z in [(-.13,.52,-.015),(.11,.46,.060),(.34,.40,.105)]:
+        shape.tube((x,y+.105,z),(x+.031,y-.061,z+.026),.020,.013,'61523b',8)
+    pod(shape,-.13,.52,-.015,.119)
+    pod(shape,.34,.40,.105,.102)
+    held=Shape()
+    pod(held,0,0,0,.135)
+    return shape,held
+
 
 def trail_props():
     log=Shape()
@@ -88,26 +166,29 @@ def trail_props():
     log.tube((-.45,.44,-.16),(-.60,.61,-.31),.115,.044,'755b3d',12)
 
     rock=Shape()
-    for layer,(h,r) in enumerate([(.01,.64),(.13,1),(.40,.92),(.64,.57),(.71,.31)]):
+    for layer,(h,r) in enumerate([(.01,.61),(.11,.90),(.24,1),(.40,.91),(.54,.72),(.66,.48),(.71,.18)]):
         row=[]
-        for i in range(14):
-            a=i*tau/14
-            ridge=1+.12*cos(a*3+.51*layer)
+        for i in range(24):
+            a=i*tau/24
+            ridge=1+.12*cos(a*3+.34*layer)+.048*sin(a*7+layer*.56)
             row.append((.57*r*ridge*cos(a)+.034*layer,h+.027*sin(i*3+layer),-.41*r*ridge*sin(a)))
         if layer==0:loops=[row]
         else:loops.append(row)
     rock.loft(loops,'878c80')
     for layer,row in enumerate(loops):
         for i in range(len(row)):
-            rock.colors[layer*len(row)+i]=rgb(['727a71','8e958a','9fa495','a6a69a','83966e'][(i*3+layer)%5])
+            t=.5+.5*sin(i*.72+layer*.96)
+            rock.colors[layer*len(row)+i]=tuple(a+(b-a)*t for a,b in zip(rgb('69796d'),rgb('a0a08e')))
     return log,rock
 
 def mushrooms():
     s=Shape()
     for x,z,h,r,color in [(-.21,-.08,.45,.215,'ca7248'),(.16,.04,.30,.16,'ba643e'),(.03,.27,.22,.13,'dc965b')]:
         s.tube((x,0,z),(x+.046,h*.91,z),r*.29,r*.19,'e7cfaa',12)
-        s.rings(x+.046,z,[(h*.73,r*.64,r*.64),(h*.87,r,r),(h,r*.86,r*.86),
-                        (h+r*.38,r*.49,r*.49),(h+r*.45,.024,.024)],color,22)
+        levels=[(h*.73,r*.64),(h*.81,r*.91),(h*.87,r),(h*.96,r*.95),(h+r*.17,r*.78),
+                (h+r*.32,r*.62),(h+r*.43,r*.33),(h+r*.46,.021)]
+        s.loft([[(x+.046+w*cos(a),y+.008*sin(a*5),z-w*sin(a))
+                 for a in (j*tau/28 for j in range(28))] for y,w in levels],color)
         for i in range(12):
             a=i*tau/12
             s.tube((x+.046,h*.744,z),
@@ -120,15 +201,22 @@ def mushrooms():
 
 def eagle_nest():
     s=Shape()
-    s.rings(0,0,[(-.12,.45,.41),(-.08,1.23,1.17),(.03,1.57,1.47),(.17,1.68,1.57)],'70533c',22)
+    s.rings(0,0,[(-.17,.45,.41),(-.12,1.10,1.04),(-.02,1.51,1.42),(.13,1.62,1.48)],'584535',28)
     colors=['70513b','886748','9a7a53','604c39','ae8e65']
     for row in range(7):
-        for i in range(35):
-            a=i*tau/35+row*.23;b=a+.33+.075*sin(i*1.4)
-            r=1.34+row*.043+.086*sin(i*2.39996)
-            s.tube((r*cos(a),.04+row*.058,r*.94*sin(a)),
-                   ((r+.03)*cos(b),.085+row*.058+.065*sin(i*3.4),(r+.03)*.94*sin(b)),
-                   .053,.022,colors[(row+i*3)%5],6)
+        for i in range(26):
+            a=i*tau/26+row*.23
+            r=1.31+row*.052+.067*sin(i*2.39996)
+            arc=[]
+            for j in range(4):
+                turn=a+.15*j
+                reach=r+.085*sin(j*1.84+i)
+                arc.append(((reach*cos(turn),-.035+row*.068+.07*sin(i*2.3+j*1.4),
+                             reach*.92*sin(turn)),.050-.009*j))
+            s.branch(arc,colors[(row+i*3)%5],6)
+            if i%4==0 and row>3:
+                p=arc[2][0]
+                s.tube(p,(p[0]+.28*cos(a+.28),p[1]+.17,p[2]+.25*sin(a+.28)),.023,.006,colors[i%5],5)
     for i in range(43):
         a=i*2.39996
         r=.12+.027*i
@@ -137,71 +225,20 @@ def eagle_nest():
     return s
 
 def animal_body(name,c):
-    s=Shape(detail=2.15);bird=name=='Gull';bear=name=='Bear';wolf=name=='Wolf'
+    s=Shape(detail=2.15)
     if name=='Eagle':
-        body_profile(s,[(-.98,.061,1.42,.082),(-.88,.201,1.49,.206),(-.72,.265,1.49,.262),
-                        (-.52,.274,1.36,.285),(-.34,.368,1.17,.375),(-.13,.464,1.01,.423),
-                        (.14,.458,1,.385),(.42,.336,.99,.279),(.64,.169,.99,.141),(.79,.035,1,.041)],
-                     [(-.98,'d3a76a'),(-.65,'c69a64'),(-.37,'896042'),(-.12,c),(.79,'634831')])
-        s.oval(0,1.384,-.935,.14,.091,.18,'c8943d')
-        s.tube((0,1.405,-.99),(0,1.27,-1.13),.102,.031,'deaa4d',10)
-        for side in (-1,1):
-            s.oval(side*.223,1.529,-.83,.048,.037,.069,'45372b')
-            s.oval(side*.249,1.532,-.831,.024,.022,.035,'e4a94b')
-            s.oval(side*.26,1.532,-.844,.015,.015,.019,'282322')
-            s.tube((side*.19,.72,-.11),(side*.19,.11,-.15),.071,.043,'cf993e')
-            for toe in range(3):
-                x=side*.19+(toe-1)*.061
-                s.tube((side*.19,.11,-.14),(x,.052,-.35),.029,.015,'cb963e',7)
-                s.tube((x,.052,-.35),(x,.026,-.425),.017,.005,'44372f',7)
-        for i in range(13):
-            a=(i/12)*tau
-            s.oval(.246*cos(a),1.23+.042*sin(i*2.1),-.56+.26*sin(a),.068,.115,.079,['b28455','a4774b','c49761'][i%3],8,4)
-        for i in range(9):
-            x=(i-4)*.073
-            feather(s,(x*.39,1.022,.46),(x*1.25,.925,.81+.19*cos((i-4)*.26)),.077,'634634',True)
+        eagle_body(s)
         return s
-    if bird:
+    if name=='Gull':
         s.oval(0,1.07,0,.32,.36,.72,c)
         s.oval(0,1.4,-.55,.235,.27,.28,c)
         s.tube((0,1.39,-.75),(0,1.34,-1.04),.085,.018,'e5ac52')
         s.oval(0,1.05,.62,.21,.055,.39,'a7b3b3')
         for side in (-1,1):s.oval(side*.201,1.46,-.66,.042,.041,.04,'2c3433')
         return s
-    width=.47 if bear else .29
-    # Shoulder, ribcage and haunch share one continuous silhouette.
-    ribs=[(-.79,.13,1.32,.16),(-.62,.76,1.22,.43),(-.40,1,1.13,.47),
-          (-.14,.93,1.05,.42),(.18,.84,1.02,.33),(.42,.94,1.04,.36),(.62,.78,1.05,.29),(.77,.23,1.08,.12)]
-    body_profile(s,[(z,width*w,y,h) for z,w,y,h in ribs],[(ribs[0][0],c),(ribs[-1][0],c)])
-    s.oval(0,1.31,-.64,width*.63,.34,.27,c)
-    snout='b69b79' if bear else 'aaa69a' if wolf else 'baa78a'
-    body_profile(s,[(-1.20,.057,1.444,.061),(-1.11,width*.45,1.445,.111),(-.98,width*.54,1.472,.149),
-                    (-.82,width*.73,1.543,.249),(-.69,width*.84,1.548,.292),
-                    (-.52,width*.72,1.535,.232),(-.36,width*.28,1.462,.086)],
-                 [(-1.2,snout),(-.94,snout),(-.79,c),(-.36,c)],40)
-    s.oval(0,1.50,-1.17,.106,.071,.081,'383734')
-    for side in (-1,1):
-        s.oval(side*width*.69,1.61,-.885,.047,.052,.042,'292f2e')
-        s.oval(side*(width*.69+.019),1.629,-.903,.018,.015,.014,'d7bd84',8,4)
-        if bear:
-            s.oval(side*.255,1.81,-.66,.122,.128,.102,c)
-            s.oval(side*.256,1.826,-.733,.071,.078,.028,'594638')
-        else:
-            feather(s,(side*.15,1.755,-.642),(side*.269,2.016,-.55),.10,c)
-            feather(s,(side*.163,1.791,-.685),(side*.25,1.984,-.595),.061,'b29780' if wolf else 'd0a881')
-        if wolf or bear:cheek_fur(s,side,width,'a4a29a' if wolf else '826247',bear)
-        if name=='Deer':
-            pts=[(side*.16,1.76,-.61),(side*.27,1.98,-.54),(side*.38,2.14,-.41),(side*.43,2.26,-.27)]
-            for j in range(3):s.tube(pts[j],pts[j+1],.042-j*.009,.035-j*.011,'6c5342',7)
-            s.tube(pts[1],(side*.34,2.16,-.65),.028,.007,'725945',6)
-            for j in range(8):
-                z=-.35+j*.115
-                s.oval(side*(width*(.87-.16*abs(z))),1.14+.10*sin(j*2.7),z,.025,.025,.040,'e2c796',8,4)
-    if wolf:s.tube((0,1.15,.54),(0,.73,1.24),.17,.08,c);s.oval(0,.73,1.21,.11,.12,.17,'c1b8a3')
-    if name=='Deer':s.oval(0,1.16,.72,.11,.14,.16,'eddbc1')
-    return s
+    return mammal_body(name)
 
-def animal_limb(name,side,end,color):
+def animal_limb(name,side,end):
     s=Shape(detail=2.02)
     if name=='Eagle':
         eagle_wing(s,side)
@@ -211,28 +248,5 @@ def animal_limb(name,side,end,color):
             feather(s,(side*(.66+i*.057),.023,-.18+.046*i),
                     (side*(1.28+i*.033),-.015,-.074+i*.07),.057,'495859',True)
     else:
-        radius=.135 if name=='Bear' else .084
-        knee=(0,-.37,-.075 if end>0 else .045)
-        s.tube((0,.085,0),knee,radius*1.35,radius,color,18)
-        s.oval(0,-.087,knee[2]*.38,radius*1.28,.212,radius*1.34,color,15,8)
-        if name=='Wolf':
-            s.oval(*knee,.10,.105,.093,color,10,5)
-        else:
-            s.tube(knee,(0,-.76,.015),radius,radius*.64,color)
-            if name=='Deer':
-                for toe in (-1,1):
-                    s.oval(toe*.038,-.759,-.031,.040,.073,.122,'524337',10,6)
-            else:
-                s.oval(0,-.743,-.023,radius*1.12,.092,radius*1.61,'735640')
-                for toe in range(4):
-                    s.oval((toe-1.5)*radius*.43,-.766,-.171,.045,.049,.071,'594534',8,5)
-    return s
-
-def wolf_shin(knee_z,color):
-    s=Shape()
-    paw_z=.015-knee_z
-    s.tube((0,.045,0),(0,-.39,paw_z),.086,.056,color,12)
-    s.oval(0,-.37,paw_z-.045,.094,.093,.146,'65675e',18,9)
-    for toe in range(4):
-        s.oval((toe-1.5)*.038,-.401,paw_z-.145,.026,.042,.048,'565953',12,7)
+        return mammal_leg(name,end>0)
     return s

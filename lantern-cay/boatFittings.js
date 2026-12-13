@@ -93,3 +93,48 @@ export function glazeWheelhouse(mesh){
   return mesh;
 }
 
+
+export function launchDetails(roof,model){
+  roof.add(sculpture(({rod,oval,box})=>{
+    const brass=0xdca357;
+    for(const x of [-.87,.87]){
+      for(const z of [-1.04,-.08,.73]){
+        rod([x,2.51,z],[x,2.68,z],.044,.027,brass);
+        oval(brass,x,2.68,z,.045,.045,.045);
+      }
+      rod([x,2.68,-1.04],[x,2.68,.73],.03,.03,0xffe8bc);
+    }
+    box(0x703c2c,0,2.556,.23,1.09,.055,.78);
+    for(let i=-3;i<=3;i++)box(i%2?0xd48847:0xeaa156,i*.145,2.594,.23,.136,.036,.71);
+    for(const x of [-.47,.47])box(brass,x,2.62,.23,.043,.028,.76);
+    rod([0,2.53,-.86],[0,2.65,-.86],.15,.078,brass,16);
+  },true));
+  model.add(sculpture(({rod,oval})=>{
+    oval(0xdca357,0,3.26,-.86,.075,.075,.075);
+    const ring=(y,r,h,color)=>rod([0,y,1.56],[0,y+h,1.56],r,r,color,24);
+    ring(2.28,.294,.066,0x243a40);
+    ring(2.346,.247,.006,0xc79755);
+    ring(2.352,.216,.004,0x142126);
+    ring(1.26,.272,.047,0xc79755);
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI/6,x=.26*Math.sin(a),z=1.56+.26*Math.cos(a);
+      rod([x,1.32,z],[x,2.02,z],.013,.013,0x114745);
+    }
+  }));
+  model.children.find(child=>/^Signal[ _]flag$/i.test(child.name))?.removeFromParent();
+  const geo=new T.PlaneGeometry(.56,.27,16,4);
+  const {position,uv}=geo.attributes;
+  const flag=new T.Mesh(geo,new T.MeshStandardMaterial({color:0xff532b,side:T.DoubleSide}));
+  flag.position.set(.04,3.09,-.86);
+  geo.boundingSphere=new T.Sphere(new T.Vector3(),.8);
+  model.add(flag);
+  return (t,speed)=>{
+    const wind=Math.min(1,Math.abs(speed)/8);
+    for(let i=0;i<position.count;i++){
+      const u=uv.getX(i),v=uv.getY(i)-.5,ripple=Math.sin(u*8-t*6);
+      position.setXYZ(i,u*(.53-.29*wind),v*(.27-.09*u)-.08*u*(1-wind)+.023*u*ripple,
+        u*(.46*wind+.085*ripple+.022*Math.sin(16*u-11*t+v)));
+    }
+    position.needsUpdate=true;geo.computeVertexNormals();
+  };
+}

@@ -66,32 +66,74 @@ def feather(shape, root, tip, width, color, pale=False):
             shape.colors[start+row*segments+i] = tuple(c*light for c in base[:3])+(1,)
 
 
+def eagle_body(shape):
+    body_profile(shape,[(-.96,.059,1.44,.065),(-.83,.16,1.47,.162),
+                        (-.66,.204,1.43,.213),(-.49,.214,1.27,.244),
+                        (-.30,.292,1.14,.313),(-.08,.358,1.07,.335),
+                        (.19,.343,1.04,.295),(.45,.241,1,.204),(.72,.094,.98,.072)],
+                 [(-.96,'95683f'),(-.67,'bd934f'),(-.44,'8e663d'),
+                  (-.20,'624631'),(.26,'543a2e'),(.72,'3f2f27')])
+    body_profile(shape,[(-1.16,.012,1.305,.023),(-1.135,.043,1.349,.065),
+                        (-1.086,.077,1.408,.081),(-1.00,.104,1.433,.096),
+                        (-.894,.106,1.43,.077),(-.85,.071,1.427,.051)],
+                 [(-1.16,'423830'),(-1.08,'987046'),(-1.02,'d39e51'),(-.85,'dfad59')],32)
+    for side in (-1,1):
+        shape.oval(side*.176,1.504,-.777,.041,.044,.058,'463025',14,8)
+        shape.oval(side*.207,1.508,-.786,.021,.030,.035,'d7a34f',14,8)
+        shape.oval(side*.221,1.509,-.800,.014,.018,.017,'262222',12,7)
+        shape.oval(side*.232,1.519,-.806,.006,.007,.006,'fff1d2',8,4)
+        shape.branch([((side*.143,1.536,-.848),.013),((side*.179,1.547,-.78),.024),
+                      ((side*.182,1.534,-.717),.009)],'8a6340',9)
+        shape.oval(side*.093,1.446,-.962,.012,.012,.026,'765035',10,5)
+        for i in range(5):
+            feather(shape,(side*(.10+.015*i),1.34+.053*i,-.60+.022*i),
+                    (side*(.155+.019*i),1.23+.054*i,-.38+.018*i),.051,
+                    ['997043','a77c46','ba8f50'][i%3])
+    for i in range(10):
+        t=(i-4.5)/4.5
+        feather(shape,(t*.114,1.017,.35),(t*.35,.925,1.12-.15*abs(t)),
+                .073,['50392e','594032','654834'][i%3],True)
+
+
+def eagle_feet(shape):
+    """Both legs share a hip pivot so the bird can tuck them under its tail in flight."""
+    for side in (-1,1):
+        x=side*.181
+        shape.oval(x,-.125,.008,.104,.252,.13,'594031',16,8)
+        shape.branch([((x,-.28,.014),.048),((x,-.42,-.017),.042),((x,-.514,-.077),.036)],
+                     'be8d47',12)
+        for toe in range(3):
+            tx=x+(toe-1)*.047
+            shape.branch([((x,-.503,-.07),.026),((tx,-.552,-.175),.023),
+                          ((tx,-.562,-.24),.015)],'cb9d51',8)
+            shape.branch([((tx,-.56,-.23),.015),((tx,-.57,-.278),.013),
+                          ((tx,-.606,-.294),.003)],'3b332b',8)
+
+
 def eagle_wing(shape, side):
-    shape.oval(side*.53,.041,-.094,.68,.111,.365,'75533c',18,8)
-    shape.oval(side*1.12,.042,-.142,.57,.079,.265,'765439',17,7)
-    # Secondaries graduate into long, separated primary fingers at the tip.
-    for i in range(11):
-        u=i/10
-        feather(shape,(side*(.19+1.11*u),.006,-.13-.09*u),
-                (side*(.36+1.32*u),-.043,.56-.15*u),.083,['5b3e2c','624532','725035'][i%3],True)
+    sections=[(0,.015,-.32,.42,.15),(.4,.048,-.40,.45,.12),
+              (.83,.065,-.39,.39,.085),(1.21,.075,-.32,.31,.061),
+              (1.56,.06,-.25,.23,.042),(1.87,.048,-.13,.15,.026)]
+    loops=[]
+    for x,y,front,chord,depth in sections:
+        loops.append([(side*x,y+depth*sin(i*tau/20),
+                       front+chord*(1-cos(i*tau/20))/2) for i in range(20)])
+    shape.loft(loops if side>0 else list(reversed(loops)),'775338')
+    for i in range(12):
+        u=i/11
+        feather(shape,(side*(.1+1.22*u),.033,-.22+.02*u),
+                (side*(.28+1.42*u),.007,.56-.12*u),.083,
+                ['563e31','5f4332','674935'][i%3],True)
     for i in range(8):
         u=i/7
-        feather(shape,(side*(1.06+.34*u),.018,-.21+.23*u),
-                (side*(2.22-.31*u),-.052-.039*u,-.42+.91*u),.084,
-                ['463429','533b2a','594130'][i%3],True)
+        feather(shape,(side*(1.51-.29*u),.055,-.24+.35*u),
+                (side*(2.25-.49*u),-.024-.025*u,-.42+1.02*u),.087,
+                ['3e312a','49362c','523b2d'][i%3],True)
     for row in range(3):
-        for i in range(9-row):
-            x=.17+i*.15+row*.057
-            feather(shape,(side*x,.092+.037*sin(x*2.3)-row*.017,-.25+row*.098),
-                    (side*(x+.192),.088-row*.01,.029+row*.135),.061,
-                    ['8c6642','775638','97714d'][(i+row)%3])
-
-
-def cheek_fur(shape, side, width, color, bear):
-    for row in range(3):
-        for i in range(6):
-            z=-.87+i*.069
-            y=1.37+.052*row-.041*i
-            x=side*(width*(.61+.044*i)+.017*row)
-            length=.11+.023*i+(.04 if bear else 0)
-            feather(shape,(x,y,z),(x+side*.026,y-.085,z+length),.04,color)
+        for i in range(11-row):
+            x=.13+i*.142+row*.041
+            front=-.31+.08*(x-.66)**2+row*.103
+            y=.142-.043*x-row*.021
+            feather(shape,(side*x,y,front),
+                    (side*(x+.14),y-.023,front+.23),.065,
+                    ['805b3b','8f6641','926c48'][(i+row)%3])

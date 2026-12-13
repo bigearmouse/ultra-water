@@ -1,10 +1,10 @@
 import {modelLoader} from './model-loader.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import sailorAsset from './sailor.glb?url';
+import sailorAsset from './sailor-details.glb?url';
 import {crewColors} from './crew-profile.js';
 import {wave} from './ocean.js';
 import * as T from 'three';
-import {bed,cottages,obstacles,onDeck,sculpture} from './world.js';
+import {bed,cottages,obstacles,onDeck,sculpture,cargo} from './world.js';
 
 const sailorModel=modelLoader.loadAsync(sailorAsset).then(asset=>asset.scene).catch(error=>{
   console.warn('Blender sailor could not load',error);
@@ -15,23 +15,36 @@ const outfitMeshes=[null,'Jersey','DiveSuit','DeckVest'];
 
 function sculptedBust(model,profile,tints){
   const parts=['SailorBase',hairMeshes[profile.hair??0],outfitMeshes[profile.outfit??0]];
+  parts.push('SailorFaceDetails','SailorKit',hairMeshes[profile.hair??0]+'Details');
   if(profile.avatar===2)parts.push('NavigatorGlasses');
   const geometries=[];
   model.updateMatrixWorld(true);
-  for(const name of parts.filter(Boolean)){
-    model.getObjectByName(name).traverse(mesh=>{
+  function addPart(part){
+    part?.traverse(mesh=>{
       if(!mesh.isMesh)return;
       const geometry=mesh.geometry.index?mesh.geometry.toNonIndexed():mesh.geometry.clone();
       geometry.applyMatrix4(mesh.matrixWorld);
+      const pigment=geometry.getAttribute('color');
+      for(const name of Object.keys(geometry.attributes)){
+        if(name!=='position'&&name!=='normal')geometry.deleteAttribute(name);
+      }
       const count=geometry.attributes.position.count;
-      const tint=tints[mesh.material.name.replace(/\.\d+$/,'')];
+      const material=mesh.material.name.replace(/\.\d+$/,'');
+      const tint=tints[material];
       const color=tint===undefined?mesh.material.color:new T.Color(tint);
       const colors=new Float32Array(count*3);
-      for(let i=0;i<count;i++)color.toArray(colors,3*i);
+      for(let i=0;i<count;i++){
+        if(pigment){
+          colors[3*i]=color.r*pigment.getX(i);
+          colors[3*i+1]=color.g*pigment.getY(i);
+          colors[3*i+2]=color.b*pigment.getZ(i);
+        }else color.toArray(colors,3*i);
+      }
       geometry.setAttribute('color',new T.BufferAttribute(colors,3));
       geometries.push(geometry);
     });
   }
+  for(const name of parts.filter(Boolean))addPart(model.getObjectByName(name));
   const geometry=mergeGeometries(geometries);
   geometries.forEach(part=>part.dispose());
   const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({vertexColors:true,roughness:.64}));
@@ -42,6 +55,7 @@ export function sailor(profile={},emitStroke){
   const root=new T.Group(), body=new T.Group();
   root.add(body);
   const skin=[0xc68c65,0x975f45,0xedbb90][profile.avatar??0],navy=0x284856;
+  const blush=new T.Color(skin).lerp(new T.Color(0x9f6050),.31).getHex();
   const cream=[0xffe8bd,0x5991ad,0x315968,0x71966c][profile.outfit??0];
   const coral=crewColors[profile.color]??0xe86f48;
   let bust=sculpture(({oval,rod,box})=>{
@@ -83,25 +97,64 @@ export function sailor(profile={},emitStroke){
   },true);body.add(bust);
   sailorModel.then(model=>{
     if(!model||!root.parent)return;
-    const detailed=sculptedBust(model,profile,{Skin:skin,Shirt:cream,Accent:coral});
+    const detailed=sculptedBust(model,profile,{Skin:skin,Shirt:cream,Accent:coral,Blush:blush});
     detailed.visible=bust.visible;
     bust.removeFromParent();bust.geometry.dispose();bust.material.dispose();
     bust=detailed;body.add(bust);
   }).catch(error=>console.warn('Blender sailor could not be assembled',error));
   function limb(side,arm){
-    const joint=new T.Group();joint.position.set(side*(arm?.29:.136),arm?.89:.49,0);
-    joint.add(sculpture(({oval,rod})=>{
-      if(arm){rod([0,0,0],[side*.04,-.16,.015],.092,.083,cream);oval(skin,side*.04,-.245,.027,.078,.128,.083);}
+    const joint=new T.Group();joint.position.set(side*(arm?.252:.117),arm?1:.565,0);
+    const upper=sculpture(({oval,rod})=>{
+      if(arm){
+        oval(cream,side*.008,-.035,.005,.098,.114,.101);
+        rod([side*.018,-.065,.009],[side*.04,-.163,.015],.092,.080,cream,14);
+        rod([side*.036,-.148,.014],[side*.041,-.173,.017],.084,.081,navy,14);
+        oval(skin,side*.043,-.243,.034,.074,.113,.075);
+        oval(skin,side*.012,-.286,.086,.035,.055,.035);
+      }
       else{rod([0,.01,0],[0,-.22,0],.101,.087,navy);}
-    },true));
+    },true);
+    upper.scale.set(.89,1.25,.90);
+    joint.add(upper);
     if(!arm){
-      const shin=sculpture(({rod,oval})=>{rod([0,0,0],[0,-.12,0],.087,.075,navy);oval(0x684c3f,0,-.18,.055,.112,.092,.173);oval(0xac7b55,0,-.22,.081,.114,.036,.171);},true);
-      shin.position.y=-.2;joint.add(shin);joint.userData.shin=shin;
+      const shin=sculpture(({rod,oval})=>{
+        rod([0,0,0],[0,-.12,0],.087,.075,navy,14);
+        oval(0x634739,0,-.144,.018,.094,.105,.110);
+        oval(0x765342,0,-.189,.087,.107,.068,.158);
+        oval(0x483930,0,-.229,.083,.110,.029,.164);
+        oval(0xa6754e,0,-.216,.090,.110,.018,.162);
+        for(let i=0;i<3;i++){
+          const z=.081+i*.027,y=-.122-i*.004;
+          rod([-.044,y,z],[.044,y-.003,z+.012],.006,.006,0xd0ab7d,7);
+        }
+      },true);
+      shin.scale.set(.88,1.22,.94);
+      shin.position.y=-.25;joint.add(shin);joint.userData.shin=shin;
     }
     body.add(joint);return joint;
   }
   const arms=[limb(-1,true),limb(1,true)], legs=[limb(-1,false),limb(1,false)];
-  const eye=new T.Object3D();eye.position.set(0,1.27,.035);body.add(eye);
+  const eye=new T.Object3D();eye.position.set(0,1.38,.035);body.add(eye);
+  const rotor=sculpture(({oval,rod})=>{
+    rod([0,-.18,0],[0,.03,0],.038,.03,0xc69b52);
+    oval(0xffcf65,0,.03,0,.088,.064,.088);
+    for(const side of [-1,1]){
+      oval(side>0?0xf9614c:0x5bd5c9,side*.4,0,0,.4,.027,.082);
+      oval(0xffdf73,side*.72,0,0,.09,.028,.061);
+    }
+  },true);
+  rotor.position.y=1.93;body.add(rotor);rotor.visible=false;
+  const fishingRod=sculpture(({rod,oval})=>{
+    rod([0,-.09,-.15],[0,.095,.17],.032,.024,0x795545,11);
+    rod([0,.095,.17],[0,.35,.61],.020,.013,0x665f42,9);
+    rod([0,.35,.61],[0,.52,.96],.013,.008,0x655d40,8);
+    rod([0,.52,.96],[0,.55,1.24],.008,.003,0x655d40,7);
+    oval(0x4c5552,.036,.035,.057,.035,.056,.053);
+    oval(0xb3a16f,.067,.035,.057,.015,.038,.038);
+  },true);
+  const fishingTip=new T.Object3D();fishingTip.position.set(0,.55,1.24);
+  fishingRod.add(fishingTip);body.add(fishingRod);fishingRod.visible=false;
+  const fishGrip=new T.Object3D();body.add(fishGrip);
   const up=new T.Vector3(0,1,0),axis=new T.Vector3(),bend=new T.Vector3(),elbow=new T.Vector3(),target=new T.Vector3();
   const driving=new T.Group();body.add(driving);driving.visible=false;
   const fabric=new T.MeshStandardMaterial({color:cream}),bare=new T.MeshStandardMaterial({color:skin});
@@ -152,8 +205,57 @@ export function sailor(profile={},emitStroke){
     [.42,.94,.19],[.18,.99,.23],[.10,1.17,.30],[.075,1.38,.31]
   ].map(([x,y,z])=>new T.Vector3(x,y,z)),true);
   const strokePosition=new T.Vector3();
-  let strokePhase=0,walkPhase=0,effort=0,wading=0,gait=0,divePose=0;
-  return {root,eye,eyeView(first){bust.visible=!first;},steer({wheel,grips}){
+  let strokePhase=0,walkPhase=0,effort=0,wading=0,gait=0,divePose=0,run=0;
+  return {root,eye,fishingTip,fishGrip,eyeView(first){bust.visible=!first;},fishingPose(t,pose,progress=0){
+    const reel=pose==='reel';
+    const pull=reel?T.MathUtils.smoothstep(progress,0,.79):0;
+    const lift=reel?.72*pull+.065*Math.sin(progress*23)*(1-pull*.75):
+      pose==='cast'?.30:pose==='bite'?.08*Math.sin(t*19):.018*Math.sin(t*3.4);
+    body.rotation.x=-.12*pull;
+    target.set(.235,.96+lift*.35,.34-.16*pull);
+    poseArm(1).rotation.x=-.48;
+    fishingRod.position.copy(target);fishingRod.rotation.x=-lift;fishingRod.visible=true;
+    const crank=reel?progress*32:0;
+    const reach=reel?T.MathUtils.smoothstep(progress,.54,.83):0;
+    target.set(T.MathUtils.lerp(.156+.025*Math.sin(crank),-.072,reach),
+      T.MathUtils.lerp(.93+lift*.27+.03*Math.sin(crank),1.19,reach),
+      T.MathUtils.lerp(.40+.04*(Math.cos(crank)-1),.46,reach));
+    poseArm(0).rotation.x=-.55;
+    fishGrip.position.set(target.x,target.y-.028,target.z+.036);
+  },pickFruit(worldPoint,progress){
+    const reach=T.MathUtils.smoothstep(progress,.05,.45)*(1-T.MathUtils.smoothstep(progress,.54,1));
+    body.position.y-=.22*reach;
+    body.rotation.x=.34*reach;
+    for(const leg of legs){
+      leg.rotation.x=-.38*reach;
+      leg.userData.shin.rotation.x=.72*reach;
+    }
+    target.copy(worldPoint);
+    body.worldToLocal(target);
+    rest.set(.235,.78,.26);
+    target.lerp(rest,1-reach);
+    poseArm(1).rotation.set(-.26,-.18,-.26);
+    fishGrip.position.copy(target);
+  },offerFood(mouth,progress){
+    const reach=T.MathUtils.smoothstep(progress,.08,.58)*(1-T.MathUtils.smoothstep(progress,.74,1));
+    body.rotation.x=.23*reach;
+    target.copy(mouth);body.worldToLocal(target);
+    target.z-=.061;
+    rest.set(.228,.79,.24);
+    target.lerp(rest,1-reach);
+    poseArm(1).rotation.set(-.56,-.15,-.34);
+    fishGrip.position.copy(target);
+    fishGrip.position.y-=.024;
+    fishGrip.position.z+=.04;
+  },climbOntoAnimal(progress){
+    const lift=Math.sin(Math.PI*progress);
+    arms[0].rotation.x-=.44*lift;
+    arms[1].rotation.x-=.56*lift;
+    legs[0].rotation.x-=.52*lift;
+    legs[0].userData.shin.rotation.x+=.75*lift;
+    legs[1].rotation.x+=.22*lift;
+    legs[1].rotation.z+=.45*lift;
+  },steer({wheel,grips}){
     for(let i=0;i<2;i++){
       target.copy(grips[i]);wheel.localToWorld(target);body.worldToLocal(target);
       poseArm(i).rotation.set(0,0,-wheel.rotation.z+(i?-.28:.28));
@@ -161,7 +263,7 @@ export function sailor(profile={},emitStroke){
   },reach(i,grip,amount){
     const unused=forearms[1-i];
     unused.sleeve.visible=unused.forearm.visible=unused.palm.visible=unused.openHand.visible=false;
-    rest.set(Math.sign(arms[i].position.x)*.04,-.28,.027);
+    rest.set(Math.sign(arms[i].position.x)*.04,-.35,.027);
     arms[i].localToWorld(rest);body.worldToLocal(rest);
     grip.getWorldPosition(target);body.worldToLocal(target);target.lerp(rest,1-amount);
     const hand=poseArm(i);
@@ -198,21 +300,23 @@ export function sailor(profile={},emitStroke){
       legs[i].rotation.z=i?.17:-.17;
     }
   },
-  animate(t,dt,{stride=0,grip=0,swimming=false,dive=0}={}){
+  animate(t,dt,{stride=0,running=0,grip=0,swimming=false,dive=0,helicopter=false}={}){
+    rotor.visible=helicopter;if(helicopter)rotor.rotation.y=t*28;
     const {damp,lerp,smoothstep}=T.MathUtils;
     gait=damp(gait,swimming?0:stride,stride>gait?10:13,dt);
     wading=damp(wading,Number(swimming),9,dt);
     effort=damp(effort,swimming?stride:0,5,dt);
     divePose=damp(divePose,dive,8,dt);
-    walkPhase=(walkPhase+dt*lerp(.65,1.95,gait))%1;
+    run=damp(run,running*stride,11,dt);
+    walkPhase=(walkPhase+dt*(lerp(.65,1.78,gait)+.67*run))%1;
     const advance=dt*lerp(.33,.74,effort);
     strokePhase=(strokePhase+advance)%1;
     const step=walkPhase*2*Math.PI,stroke=strokePhase*2*Math.PI;
     const walkWeight=gait*(1-grip),swimWeight=smoothstep(wading,.03,.97);
-    driving.visible=false;
+    driving.visible=fishingRod.visible=false;
     body.rotation.set(
-      lerp(.12*walkWeight,lerp(.09+.58*effort,1.10,divePose),swimWeight),
-      0,lerp(.062*Math.sin(step)*walkWeight,.018*Math.sin(stroke)*(1-effort),swimWeight)
+      lerp((.085+.16*run)*walkWeight,lerp(.09+.58*effort,1.10,divePose),swimWeight),
+      .085*Math.sin(step)*walkWeight,lerp(.045*Math.sin(step)*walkWeight,.018*Math.sin(stroke)*(1-effort),swimWeight)
     );
     body.position.y=lerp(.009*Math.sin(t*2.4)+.036*(1-Math.cos(step*2))*.5*walkWeight,
       .024*Math.sin(stroke*2),swimWeight)-.13*grip;
@@ -223,21 +327,21 @@ export function sailor(profile={},emitStroke){
       const tread=stroke+i*Math.PI;
       const tuck=smoothstep(strokePhase,.32,.61)*(1-smoothstep(strokePhase,.70,.89));
       const spread=smoothstep(strokePhase,.52,.73)*(1-smoothstep(strokePhase,.76,.96));
-      const knee=.54*smoothstep(swing,0,.82)*walkWeight;
-      legs[i].rotation.x=lerp(.50*swing*walkWeight-.28*knee-1.42*grip,
+      const knee=(.54+.42*run)*smoothstep(swing,0,.82)*walkWeight;
+      legs[i].rotation.x=lerp((.50+.29*run)*swing*walkWeight-.28*knee-1.42*grip,
         lerp(.29+.17*Math.sin(tread),-.08-.72*tuck,effort),swimWeight);
       legs[i].userData.shin.rotation.x=lerp(knee+1.45*grip,lerp(.39+.17*Math.cos(tread),.10+1.29*tuck,effort),swimWeight);
       legs[i].rotation.z=side*.65*spread*swimWeight*effort;
       legs[i].userData.shin.rotation.y=side*.55*spread*swimWeight*effort;
       arms[i].visible=true;
-      arms[i].rotation.x=-.52*swing*walkWeight-1.14*grip;
+      arms[i].rotation.x=-(.46+.29*run)*swing*walkWeight-1.14*grip;
       arms[i].rotation.z=-side*.34*grip;
       if(swimWeight<.025)continue;
       strokePath.getPointAt(cycle,target);
       target.x=side*lerp(.20+.075*Math.sin(tread),target.x,effort);
       target.y=lerp(1.40+.065*Math.cos(tread),target.y,effort);
       target.z=lerp(.29+.055*Math.sin(tread),target.z,effort);
-      rest.set(side*.04,-.28,.027).applyEuler(arms[i].rotation).add(arms[i].position);
+      rest.set(side*.04,-.35,.027).applyEuler(arms[i].rotation).add(arms[i].position);
       target.lerp(rest,1-swimWeight);
       poseArm(i,true);
       const hand=forearms[i].openHand;hand.position.copy(target);
@@ -284,6 +388,7 @@ function ground(x,z){
   return y;
 }
 function passable(x,z,feet=bed(x,z)){
+  if(cargo.some(([cx,cz])=>Math.abs(x-cx)<.51&&Math.abs(z-cz)<.49))return false;
   if(x < -146||x>248||Math.abs(z)>144||highlandBlocked(x,z,feet)||!onDeck(x,z)&&obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.12))return false;
   return !cottages.some(h=>{const [u,v]=local(x,z,h);return Math.abs(u)<2.29&&Math.abs(v)<1.78;});
 }
@@ -320,7 +425,7 @@ export function explorer(scene,boat,emitStroke){
     return {group,hinge,spindle,grips};
   });
   let jump=0,jumpSpeed=0,jumpHeld=false;
-  let passage=null,aboard=false,room=-1,walking=false,swimming=false,diveDepth=0;
+  let passage=null,aboard=false,room=-1,walking=false,swimming=false,diveDepth=0,paceBlend=0;
   function point(i,x,z){
     const p=houses[i].group.localToWorld(new T.Vector3(x,.32,z));
     if(z>2.64||Math.abs(x)>2.4||z< -1.7)p.y=ground(p.x,p.z);
@@ -439,13 +544,20 @@ export function explorer(scene,boat,emitStroke){
     return nearBoat()?'Board boat':'';
   }
   let eyeMode=false;
-  return {ridePose(t,dt,mode,phase,atPerch,species){
+  return {ridePose(t,dt,mode,phase,atPerch,species,actionPose){
     swimming=false;diveDepth=0;walking=false;
-    avatar.animate(t,dt,{grip:mode==='animal'?.72:Number(mode==='flight')});
+    const animalSequence=mode==='animalMount'||mode==='bearFeed'?actionPose:null;
+    const climbing=animalSequence?.stage==='climb';
+    const grip=climbing?.72*T.MathUtils.smoothstep(animalSequence.progress,0,1):mode==='animal'?.72:Number(mode==='flight');
+    avatar.animate(t,dt,{grip,helicopter:mode==='helicopter',stride:Number(animalSequence?.stage==='walk')*.69});
     if(mode==='climb'&&!atPerch)avatar.climbPose(phase);
+    if(mode==='climb'&&actionPose?.target)avatar.pickFruit(actionPose.target,actionPose.progress);
     if(mode==='glide')avatar.glidePose();
+    if(mode==='fishing')avatar.fishingPose(t,actionPose.pose,actionPose.progress);
+    if(animalSequence?.stage==='feed')avatar.offerFood(animalSequence.mouth,animalSequence.progress);
+    if(climbing)avatar.climbOntoAnimal(animalSequence.progress);
     if(['Turtle','Dolphin','Shark'].includes(species))avatar.marinePose();
-  },get player(){return player;},dress(profile){
+  },get player(){return player;},get fishingTip(){return avatar.fishingTip;},get fishGrip(){return avatar.fishGrip;},dress(profile){
     const old=player;avatar=sailor(profile,emitStroke);player=avatar.root;
     player.position.copy(old.position);player.quaternion.copy(old.quaternion);old.parent.add(player);old.removeFromParent();
     const mats=new Set();old.traverse(o=>{if(o.isMesh){o.geometry.dispose();mats.add(o.material);}});mats.forEach(m=>m.dispose());
@@ -455,6 +567,8 @@ export function explorer(scene,boat,emitStroke){
     if(room>=0)shell(room,1);
     room=-1;passage=null;transfer=null;ramp.visible=false;swimming=false;diveDepth=0;walking=false;
     boat.add(player);player.position.copy(helm);player.rotation.set(0,Math.PI,0);aboard=true;setRoof(eyeMode?1:0);
+  },startRaceOnFoot(x,y,z){
+    this.embark();scene.add(player);aboard=false;setRoof(1);player.position.set(x,y,z);player.rotation.set(0,Math.PI,0);
   },get doorLook(){return passage?.lookTarget;},get usingDoor(){return Boolean(passage);},get eye(){return avatar.eye;},steer(...args){avatar.steer(...args);},eyeView(first){
     avatar.eyeView(first);
     if(first!==eyeMode){eyeMode=first;if(aboard)setRoof(first?1:0);if(room>=0)shell(room,0);}
@@ -473,8 +587,9 @@ export function explorer(scene,boat,emitStroke){
       if(passage){animatePassage(dt,t);return;}
       if(transfer){animateTransfer(dt,t);return;}
       let stride=0;
+      paceBlend=T.MathUtils.damp(paceBlend,Number(sprint&&!swimming&&!aboard&&!!(forward||left)),10,dt);
       if(!aboard&&(forward||left)){
-        const p=player.position,pace=swimming?2.25:sprint?6.9:3.3;
+        const p=player.position,pace=swimming?2.25:3.3+3.6*paceBlend;
         const previousX=p.x,previousZ=p.z,step=pace*dt/Math.max(1,Math.hypot(forward,left));
         const allowed=room<0?(x,z)=>{
           if(!passable(x,z,p.y)||(diveDepth>.3&&onDeck(x,z)))return false;
@@ -521,7 +636,7 @@ export function explorer(scene,boat,emitStroke){
         if(previous>0&&jump<=previous&&p.y>=propTop&&nextY<propTop){p.y=propTop;jump=jumpSpeed=0;}
         else p.y=nextY;
       }
-      avatar.animate(t,dt,{stride:swimming?Math.max(stride,Math.abs(vertical)*.7):stride,grip:Number(aboard),swimming,dive:T.MathUtils.smoothstep(diveDepth,0,.65)});
+      avatar.animate(t,dt,{running:paceBlend,stride:swimming?Math.max(stride,Math.abs(vertical)*.7):stride,grip:Number(aboard),swimming,dive:T.MathUtils.smoothstep(diveDepth,0,.65)});
       if(!aboard&&!swimming&&jump>0)avatar.jumpPose();
     }
   };

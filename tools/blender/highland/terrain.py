@@ -45,22 +45,56 @@ def build():
             color=tuple(c*(1-outcrop)+g*outcrop for c,g in zip(color,granite))
             color=tuple(c*(1-snow)+v*snow for c,v in zip(color,rgb('e9f1ee')))
         strata=.055*sin(y*3.8+x*.36-z*.54)*smooth((y-14)/9)*(1-snow)
-        grain=1+strata+.048*sin(x*.37+z*.21)+.031*sin(z*.71-x*.19)
+        grain=1+strata+.10*sin(x*.31+z*.17)*cos(z*.32-x*.14)+.042*sin(z*.71-x*.19)
         color=tuple(c*grain for c in color[:3])+(1,)
         ice=smooth(1-abs(z+20-.46*(x-22))/5)*smooth((x-20)/3)*smooth((49-x)/4)
-        tint=rgb('a9d9de')
-        return tuple(u*(1-ice)+v*ice for u,v in zip(color,tint))
+        band=.5+.5*cos((x-22)*1.14+z*.23+.75*sin(z*.59))
+        frozen=tuple(a+(b-a)*band for a,b in zip(rgb('81b5c0'),rgb('d2e4e3')))
+        color=tuple(u*(1-ice)+v*ice for u,v in zip(color,frozen))
+        # Worn grass follows the forest clearing and merges back into the meadow.
+        trail=smooth(1-abs(z+16+.16*(x+20)-2.0*sin(x*.17))/1.65)
+        trail*=smooth((x+34)/6)*smooth((13-x)/6)*smooth((19-y)/9)
+        return tuple(c+(d-c)*.61*trail for c,d in zip(color,rgb('b6a778')))
+    def grid_height(x,z):
+        if -96<=x<=96 and -80<=z<=80:
+            return grid[z+80][x+96]
+        return height(x,z)
     roots=[]
     for iz in range(5):
         for ix in range(6):
             for step in (1,2,4):
                 shape=Shape()
+                boundary={}
+                origin_x,origin_z=32*ix-96,32*iz-80
+                def vertex(x,z,y):
+                    index=len(shape.vertices)
+                    shape.vertices.append((x,-z,y))
+                    shape.colors.append(ground_color(x,z,y))
+                    return index
                 for j in range(0,33,step):
                     for i in range(0,33,step):
-                        x=32*ix+i-96;z=32*iz+j-80;y=grid[iz*32+j][ix*32+i]
-                        shape.vertices.append((x,-z,y))
-                        shape.colors.append(ground_color(x,z,y))
+                        x,z=origin_x+i,origin_z+j
+                        index=vertex(x,z,grid_height(x,z))
+                        if i in (0,32) or j in (0,32):boundary[x,z]=index
                 n=32//step+1
+                def triangle(vertices):
+                    # Keep every 1 m edge sample at all three levels so adjacent tiles meet.
+                    rim=[]
+                    for a,b in zip(vertices,vertices[1:]+vertices[:1]):
+                        rim.append(a)
+                        x,neg_z,_=shape.vertices[a];xx,neg_zz,_=shape.vertices[b]
+                        z,zz=-neg_z,-neg_zz
+                        if (x==xx and x in (origin_x,origin_x+32) or z==zz and z in (origin_z,origin_z+32)):
+                            for offset in range(1,step):
+                                px=x+(xx-x)*offset//step;pz=z+(zz-z)*offset//step
+                                if (px,pz) not in boundary:boundary[px,pz]=vertex(px,pz,grid_height(px,pz))
+                                rim.append(boundary[px,pz])
+                    if len(rim)==3:
+                        shape.faces.append(vertices)
+                        return
+                    x,z,y=(sum(v)/3 for v in zip(*(shape.vertices[i] for i in vertices)))
+                    center=vertex(x,-z,y)
+                    shape.faces.extend((a,b,center) for a,b in zip(rim,rim[1:]+rim[:1]))
                 for j in range(n-1):
                     for i in range(n-1):
                         a=j*n+i
@@ -70,20 +104,16 @@ def build():
                             x1,z1,y1=shape.vertices[b]
                             x2,z2,y2=shape.vertices[c]
                             x,z,y=(x1+x2)*.5,(z1+z2)*.5,(y1+y2)*.5
-                            mid=len(shape.vertices)
-                            shape.vertices.append((x,z,y))
-                            shape.colors.append(ground_color(x,-z,y))
+                            mid=vertex(x,-z,y)
                             shape.faces.extend([(a,c,mid),(a,mid,b),(mid,c,d),(b,mid,d)])
                         else:
-                            shape.faces.extend([(a,c,b),(b,c,d)])
-                # Short skirts hide seams between adjacent tiles at different resolutions.
-                edge=list(range(n))+[j*n+n-1 for j in range(1,n)]+list(range(n*n-2,n*(n-1)-1,-1))+[j*n for j in range(n-2,0,-1)]
-                first=len(shape.vertices)
-                for v in edge:
-                    x,z,y=shape.vertices[v];shape.vertices.append((x,z,y-2.5));shape.colors.append(shape.colors[v])
-                for k,a in enumerate(edge):
-                    m=(k+1)%len(edge);shape.faces.append((a,edge[m],first+m,first+k))
+                            triangle((a,c,b))
+                            triangle((b,c,d))
                 tile=shape.make(f'Tile_{ix}_{iz}_{step}')
                 for face in tile.data.polygons:face.use_smooth=True
+                tile.data.normals_split_custom_set_from_vertices([
+                    ((height(x-1,-z)-height(x+1,-z))*.5,
+                     (height(x,-z+1)-height(x,-z-1))*.5,1)
+                    for x,z,_ in shape.vertices])
                 roots.append(tile)
     export('terrain',roots)

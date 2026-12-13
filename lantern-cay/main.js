@@ -1,16 +1,18 @@
 import {makeHighland} from './highland/scene.js';
 import {islandActivities} from './highland/activities.js';
-import {island,airfield,keep,beach,castleFloor,highlandBlocked,highlandBed} from './highland/ground.js';
+import {beachFishing,fishingSpot} from './highland/fishing.js';
+import {island,airfield,keep,beach,fruitTree,castleFloor,highlandBlocked,highlandBed} from './highland/ground.js';
 import {sailingShip,sailDrive,windAngle} from './sailing.js';
 import {updateDefaultHull,updateSailRig} from './boat-styles.js';
 import {swimEffects} from './swim-effects.js';
 import {multiplayer} from './multiplayer.js';
 import {makeThumbstick} from './thumbstick.js';
 import {explorer} from './explorer.js';
+import {gameMenu} from './menu.js';
 import {soundscape} from './sound.js';
 import * as T from 'three';
 import {modelLoader as loader} from './model-loader.js';
-import {boatFittings,steeringWheel,glazeWheelhouse} from './boatFittings.js';
+import {boatFittings,steeringWheel,glazeWheelhouse,launchDetails} from './boatFittings.js';
 import {onDeck,bed,islands,makeLand,sculpture} from './world.js';
 import {wave,makeOcean} from './ocean.js';
 import {makeWildlife,marineRides} from './wildlife.js';
@@ -50,14 +52,17 @@ applyPowerMode();
 const boat=new T.Group();boat.position.set(-.8,0,-6.8);scene.add(boat);
 const helm=steeringWheel();boat.add(boatFittings(),helm.wheel);
 const effects=swimEffects(scene);
-const highland=makeHighland(scene),activities=islandActivities(highland,wildlife,effects.splash);
+const fishing=beachFishing(scene,effects.stroke),fishingTip=new T.Vector3(),fishGrip=new T.Vector3();
+const highland=makeHighland(scene),activities=islandActivities(highland,wildlife,effects.splash,fishing);
 const pilot=explorer(scene,boat,effects.stroke),audio=soundscape(el('sound'));
 // Retain the original mast, stack and fenders around the new lofted hull.
+let flutter,steering=0;
 const boatModel=Promise.all([loader.loadAsync(launch),craft]).then(([{scene:model},assets])=>{
   const keep=/^(Fender|Signal|Stack)/;
   for(const piece of [...model.children])if(!keep.test(piece.name))model.remove(piece);
   model.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
   const roof=assets.getObjectByName('CabinRoof').clone();roof.material=roof.material.clone();roof.material.transparent=true;
+  flutter=launchDetails(roof,model);
   const base=new T.Group();base.name='CabinLaunchBody';
   base.add(roof,model,assets.getObjectByName('LoftedHull').clone(),glazeWheelhouse(assets.getObjectByName('Wheelhouse').clone()));
   boat.add(base);updateDefaultHull(boat);
@@ -86,11 +91,18 @@ if(new URLSearchParams(location.search).get('start')==='summit'){
   pilot.player.rotation.y=Math.PI*.5;
 }
 if(new URLSearchParams(location.search).get('start')==='trail')pilot.player.position.set(111.2,highlandBed(111.2,-23),-23);
+if(new URLSearchParams(location.search).get('start')==='fruit'){
+  const x=fruitTree.x+1.83,z=fruitTree.z;
+  pilot.player.position.set(x,highlandBed(x,z),z);
+}
+if(new URLSearchParams(location.search).get('start')==='castle')pilot.player.position.set(keep.x,keep.y,keep.z+12.8);
+if(new URLSearchParams(location.search).get('start')==='beach')pilot.player.position.set(beach.x+2,highlandBed(beach.x+2,beach.z),beach.z);
+if(new URLSearchParams(location.search).get('start')==='fishing')pilot.player.position.set(fishingSpot.x,highlandBed(fishingSpot.x,fishingSpot.z),fishingSpot.z);
 if(new URLSearchParams(location.search).get('start')==='reef')pilot.player.position.set(7,-.65,-2.7);
 if(new URLSearchParams(location.search).get('start')==='dolphin')pilot.player.position.set(27,-.80,-12.5);
 if(new URLSearchParams(location.search).get('start')==='shark')pilot.player.position.set(20,-1.04,-23.5);
 const harbor=multiplayer(scene,pilot,boat,boatModel,([x,z])=>{
-  speed=0;heading=0;boat.position.set(x,0,z);boat.rotation.set(0,0,0);
+  speed=steering=0;heading=0;boat.position.set(x,0,z);boat.rotation.set(0,0,0);
   activities.reset();pilot.embark();key.clear();stick.reset();yaw=0;
 },effects.stroke,highland,activities,wildlife);
 function setTime(){
@@ -100,6 +112,7 @@ function setTime(){
 setTime();
 const canvas=el('sea'),stick=makeThumbstick(el('stick'));
 let yaw=0,pitch=0,drag=null,manualDoorLook=false;
+const menu=gameMenu(()=>{key.clear();stick.reset();drag=null;});
 function changeView(){
   view=pilot.aboard?(view+1)%views.length:(view===1?0:1);
   if(view===1){
@@ -111,8 +124,8 @@ function changeView(){
 }
 function look(dx,dy){
   if(pilot.usingDoor&&(dx||dy))manualDoorLook=true;
-  yaw+=dx*.0026;
-  pitch=T.MathUtils.clamp(pitch-dy*.0026,-1.35,1.35);
+  yaw+=dx*.0026*menu.sensitivity;
+  pitch=T.MathUtils.clamp(pitch-dy*.0026*menu.sensitivity,-1.35,1.35);
 }
 canvas.addEventListener('pointerdown',e=>{
   if(view!==1||e.button!==0||drag)return;
@@ -135,7 +148,22 @@ for(const event of ['pointerup','pointercancel','lostpointercapture']){
 window.addEventListener('blur',()=>{drag=null;});function interact(){
   if(harbor.racing)return;
   if(!pilot.aboard&&!pilot.transferLabel&&!pilot.indoors&&(activities.mode||activities.label(pilot.player.position))){
-    if(activities.interact(pilot.player)){key.clear();stick.reset();if(activities.mode==='flight'||activities.mode==='glide')yaw=0;updateHUD();}
+    if(activities.interact(pilot.player,time)){
+      key.clear();stick.reset();
+      if(['flight','glide','helicopter'].includes(activities.mode))yaw=0;
+      if(activities.mode==='fishing')yaw=-Math.PI/2;
+      if(activities.mode==='animalMount'&&view===1){
+        const from=pilot.player.position,to=activities.animalSequence.animal.model.position;
+        yaw=Math.atan2(to.x-from.x,from.z-to.z);
+        pitch=-.14;
+      }
+      if(activities.harvest&&view===1){
+        const from=pilot.player.position,to=activities.harvest.target;
+        yaw=Math.atan2(to.x-from.x,from.z-to.z);
+        pitch=Math.atan2(to.y-from.y-1.24,Math.hypot(to.x-from.x,to.z-from.z));
+      }
+      updateHUD();
+    }
     return;
   }
   if(!pilot.interact(speed))return;
@@ -170,15 +198,24 @@ function sailable(x,z,angle){
 }
 const plot=el('plot'),ctx=plot.getContext('2d');
 function drawChart(){
-  const W=plot.width,H=plot.height,scale=.92,X=x=>W*.21+x*scale,Y=z=>H*.55+z*scale;
+  const W=plot.width,H=plot.height,scale=harbor.course?Math.min(W/405,H/270):.92,X=x=>harbor.course?(x+155)*scale:W*.21+x*scale,Y=z=>harbor.course?H*.5+z*scale:H*.55+z*scale;
   ctx.fillStyle='#c1dfcf';ctx.fillRect(0,0,W,H);ctx.strokeStyle='#9dc6b8';ctx.lineWidth=.65;
   for(let i=0;i<W;i+=23){ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,H);ctx.stroke();}
   for(let i=0;i<H;i+=23){ctx.beginPath();ctx.moveTo(0,i);ctx.lineTo(W,i);ctx.stroke();}
   for(const a of [...islands,island]){ctx.beginPath();ctx.ellipse(X(a.x),Y(a.z),a.rx*scale,a.rz*scale,0,0,Math.PI*2);ctx.fillStyle='#e9dbab';ctx.fill();ctx.strokeStyle='#77947b';ctx.stroke();}
   ctx.font='10px sans-serif';ctx.fillStyle='#234c46';
-  for(const [site,name] of [[airfield,'Airstrip'],[keep,'Castle'],[beach,'Surf'],[{x:154,z:-28},'Glacier']]){ctx.fillRect(X(site.x)-1,Y(site.z)-1,3,3);ctx.fillText(name,X(site.x)+3,Y(site.z)-2);}
+  for(const [site,name] of [[airfield,'Airstrip'],[keep,'Castle'],[beach,'Surf'],[fishingSpot,'Fishing'],[{x:154,z:-28},'Glacier']]){ctx.fillRect(X(site.x)-1,Y(site.z)-1,3,3);ctx.fillText(name,X(site.x)+3,Y(site.z)-2);}
+  if(harbor.course){
+    const points=harbor.course;
+    ctx.beginPath();
+    points.forEach(([x,z],i)=>i?ctx.lineTo(X(x),Y(z)):ctx.moveTo(X(x),Y(z)));
+    ctx.strokeStyle='#176663';ctx.lineWidth=2;ctx.stroke();
+    const [x,z]=points[harbor.nextGate];
+    ctx.fillStyle='#ffbd38';ctx.beginPath();ctx.arc(X(x),Y(z),4,0,Math.PI*2);ctx.fill();ctx.stroke();
+  }else{
   ctx.setLineDash([3,3]);ctx.strokeStyle='#a66545';ctx.beginPath();route.forEach(([,x,z],i)=>i?ctx.lineTo(X(x),Y(z)):ctx.moveTo(X(x),Y(z)));ctx.stroke();ctx.setLineDash([]);
   route.forEach(([,x,z],i)=>{ctx.fillStyle=i===leg?'#cc5439':'#446b63';ctx.beginPath();ctx.arc(X(x),Y(z),3,0,7);ctx.fill();});
+  }
   ctx.save();ctx.translate(X(boat.position.x),Y(boat.position.z));ctx.rotate(-heading);ctx.fillStyle='#123f4a';ctx.beginPath();ctx.moveTo(0,-7);ctx.lineTo(4.2,5);ctx.lineTo(0,3);ctx.lineTo(-4.2,5);ctx.closePath();ctx.fill();ctx.restore();
   if(!pilot.aboard&&!pilot.indoors){ctx.beginPath();ctx.arc(X(pilot.player.position.x),Y(pilot.player.position.z),3,0,7);ctx.fillStyle='#ba4b32';ctx.fill();}
   ctx.fillStyle='#305a54';ctx.font='bold 12px sans-serif';ctx.fillText('N ↑',8,16);
@@ -224,6 +261,7 @@ function updateHUD(){
   for(const b of document.querySelectorAll('[data-key="KeyF"],[data-key="Space"]'))b.hidden=!pilot.swimming;
   const eagle=activities.mount?.kind==='Eagle',wolf=activities.mount?.kind==='Wolf',dolphin=activities.mount?.kind==='Dolphin',marine=marineRides[activities.mount?.kind];
   const flight=activities.mode==='flight',climb=activities.mode==='climb',glide=activities.mode==='glide',animal=activities.mode==='animal',ride=Boolean(activities.mode);
+  const fishingNow=activities.mode==='fishing';
   el('flight-pad').hidden=!flight;
   for(const b of document.querySelectorAll('[data-flight]'))b.hidden=!flight;
   const jumpButton=document.querySelector('[data-key="Space"]');
@@ -231,10 +269,38 @@ function updateHUD(){
   jumpButton.textContent=dolphin?'Rise / Jump':pilot.swimming||marine?'Rise':'Jump';
   document.querySelector('[data-key="KeyF"]:not([data-flight])').hidden=!pilot.swimming&&!marine;
   document.querySelector('[data-key="ShiftLeft"]').hidden=ride&&!wolf||sailing||pilot.swimming||pilot.indoors;
-  if(ride){
+  const helicopter=activities.mode==='helicopter';
+  canvas.classList.toggle('mushroom-flight',helicopter);
+  const lower=document.querySelector('[data-key="KeyF"]:not([data-flight])');
+  lower.textContent=helicopter?'Lower':'Dive';
+  lower.setAttribute('aria-label',helicopter?'Fly lower':'Dive deeper');
+  jumpButton.setAttribute('aria-label',helicopter?'Fly higher':jumpButton.textContent);
+  if(helicopter){
+    jumpButton.hidden=lower.hidden=false;jumpButton.textContent='Rise';
+    el('leg').textContent='Propeller flight';
+    el('destination').textContent=harbor.racing?'Air race · '+Math.round(pilot.player.position.y)+' m':activities.status;
+    el('keys').textContent='W/S fly · A/D turn · Space rise · F lower'+(harbor.racing?'':' · E land');
+    if(!action&&!harbor.racing)el('act').textContent='Landing';
+  }else if(fishingNow){
+    el('leg').textContent='Beach fishing';
+    el('destination').textContent=activities.status;
+    el('keys').textContent=fishing.reeling?'C camera':fishing.biting?'E reel in · C camera':'Watch the bobber · E cancel · C camera';
+    if(fishing.reeling)el('act').textContent='Reeling in';
+  }else if(activities.animalSequence){
+    const name=activities.animalSequence.animal.kind;
+    el('leg').textContent=name+' companion';
+    el('destination').textContent=activities.status;
+    el('act').textContent=(activities.animalSequence.stage==='feed'?'Feeding ':'Mounting ')+name.toLowerCase();
+    el('keys').textContent='C camera';
+  }else if(activities.harvest){
+    el('leg').textContent='Tree climbing';
+    el('destination').textContent=activities.status;
+    el('act').textContent='Picking fruit';
+    el('keys').textContent='C camera';
+  }else if(ride){
     el('leg').textContent=flight?'Highland Air':climb?'Tree climbing':glide?'Wingsuit':animal?(eagle?'Eagle flight':marine?'Reef ride':'Animal riding'):'West Beach';
     el('destination').textContent=activities.status;
-    el('keys').textContent=flight?'Z/X throttle up/down · W/S pitch up/down · A/D bank · Q/F yaw · E exit when stopped':climb?'W climb · S descend · E drop':glide?'A/D steer · W flatten glide · S dive':animal?(eagle?'W take off / climb · S descend / land · A/D steer':marine?'W/S pace · A/D steer · F dive · '+(dolphin?'Space rise or jump at surface':'Space rise')+' · E dismount':'W/S pace · A/D steer'+(wolf?' · Shift sprint · Space jump':'')+' · E dismount'):'W/S shift weight · A/D carve · E step off';
+    el('keys').textContent=flight?'Z/X throttle up/down · W/S pitch up/down · A/D bank · Q/F yaw · E exit when stopped':climb?'W climb · S descend · E '+action.toLowerCase():glide?'A/D steer · W flatten glide · S dive':animal?(eagle?'Hold W to take off and climb · Release W to glide forward · A/D steer · S descend':marine?'W/S pace · A/D steer · F dive · '+(dolphin?'Space rise or jump at surface':'Space rise')+' · E dismount':'W/S pace · A/D steer'+(wolf?' · Shift sprint · Space jump':'')+' · E dismount'):'W/S shift weight · A/D carve · E step off';
     if(!action)el('act').textContent=glide?'Gliding':wolf||activities.dolphinJumping?'Jumping':eagle?'Descend to land':'Land and stop to exit';
   }else if(!sailing&&!pilot.swimming&&!pilot.indoors){
     el('keys').textContent+=' · Shift sprint · Space jump';
@@ -243,7 +309,15 @@ function updateHUD(){
   }
   if(!ride&&!sailing&&!pilot.swimming&&!pilot.indoors){
     if(highland.deerApproaching())el('destination').textContent='Deer approaching';
+    if(highland.wolfFollowing)el('destination').textContent='Wolf following';
+    if(highland.bearApproaching())el('destination').textContent='Bear approaching';
+    if(highland.bearFollowing())el('destination').textContent='Bear following';
+    if(activities.fishingNotice)el('destination').textContent=activities.fishingNotice;
     if(activities.flowers)el('destination').textContent+=' · '+activities.flowers+(activities.flowers===1?' flower':' flowers');
+    if(activities.fish)el('destination').textContent+=' · '+activities.fish+' fish';
+  }
+  if(activities.fruit&&(climb||!ride&&!sailing&&!pilot.swimming&&!pilot.indoors)){
+    el('destination').textContent+=' · '+activities.fruit+' fruit';
   }
   if(!el('map').hidden)drawChart();
 }
@@ -254,6 +328,7 @@ let nextDraw=0,reefElapsed=0;
 const reefSwimmers=[];
 function addReefSwimmer(p){reefSwimmers.push({x:p.x,y:p.y+.78,z:p.z});}
 function frame(now){
+  if(menu.paused){last=fpsSince=now;frames=0;requestAnimationFrame(frame);return;}
   if(saving){
     if(now+.5<nextDraw){requestAnimationFrame(frame);return;}
     nextDraw=Math.max(now,nextDraw)+1000/30;
@@ -277,14 +352,24 @@ function frame(now){
   const sprint=Boolean(has('ShiftLeft','ShiftRight'));
   activities.sprinting(sprint&&!activities.mode&&!pilot.aboard&&!pilot.swimming&&!pilot.indoors&&Math.hypot(forward,left)>.25,dt);
   highland.update(pilot.aboard?boat.position:pilot.player.position,dt);
+  const onFoot=!pilot.aboard&&!pilot.indoors&&!pilot.swimming&&!pilot.transferLabel;
+  activities.updateFishing(pilot.player,dt,!activities.mode&&onFoot);
+  const beforeFeeding=activities.mode;
+  activities.updateBearFeeding(pilot.player,onFoot);
+  if(view===1&&beforeFeeding!==activities.mode&&activities.mode==='bearFeed'){
+    const from=pilot.player.position,to=activities.animalSequence.animal.model.position;
+    yaw=Math.atan2(to.x-from.x,from.z-to.z);pitch=-.12;
+  }
   if(activities.mode){
-    activities.update(pilot.player,{forward,left,sprint,jump:key.has('Space'),dive:vertical,power:has('KeyZ')-has('KeyX'),yaw:has('KeyQ')-has('KeyF')},dt,time);
-    pilot.ridePose(time,dt,activities.mode,activities.phase,activities.atPerch,activities.mount?.kind);
-  }else pilot.update(forward*c+left*s,left*c-forward*s,dt,time,vertical,sprint,key.has('Space'));
+    activities.update(pilot.player,{racing:harbor.racing,forward,left,sprint,jump:key.has('Space'),dive:vertical,power:has('KeyZ')-has('KeyX'),yaw:has('KeyQ')-has('KeyF')},harbor.waiting?0:dt,time);
+    pilot.ridePose(time,dt,activities.mode,activities.phase,activities.atPerch,activities.mount?.kind,
+      activities.animalSequence??activities.harvest??fishing);
+  }else pilot.update(forward*c+left*s,left*c-forward*s,harbor.waiting?0:dt,time,vertical,sprint,key.has('Space'));
   if(atSurface&&pilot.diveDepth>0&&vertical>0&&view===0)changeView();
   if(walkingView&&!pilot.transferLabel&&!activities.mode)pilot.player.rotation.y=Math.PI-yaw;
   const canDrive=pilot.aboard&&!harbor.waiting;
-  const thrust=canDrive?forward:0,turn=canDrive?left:0;
+  steering=canDrive?T.MathUtils.damp(steering,left,left?12:16,dt):0;
+  const thrust=canDrive?forward:0,turn=steering;
   helm.wheel.rotation.z=T.MathUtils.damp(helm.wheel.rotation.z,turn*.86,7,dt);
   if(pilot.aboard)pilot.steer(helm);
   if(isSailboat()){
@@ -303,7 +388,9 @@ function frame(now){
   if(sailable(x,z,heading)){p.x=x;p.z=z;}else speed=0;
   p.y=wave(p.x,p.z,time);boat.rotation.order='YXZ';boat.rotation.y=heading;
   boat.rotation.x=(wave(p.x+dx*2,p.z+dz*2,time)-wave(p.x-dx*2,p.z-dz*2,time))*.25;
-  boat.rotation.z=.035*Math.sin(time*1.6)+turn*speed*.009;
+  const crossSea=(wave(p.x-dz,p.z+dx,time)-wave(p.x+dz,p.z-dx,time))*.5;
+  boat.rotation.z=T.MathUtils.damp(boat.rotation.z,crossSea*.72+turn*speed*.009,6,dt);
+  flutter?.(time,speed);
   buoys.forEach(m=>{m.position.y=wave(m.position.x,m.position.z,time);m.rotation.z=.08*Math.sin(time+m.position.x);});
   const goal=route[leg];if(pilot.aboard&&goal&&Math.hypot(p.x-goal[1],p.z-goal[2])<4.3)leg++;
   reefSwimmers.length=0;
@@ -316,10 +403,13 @@ function frame(now){
   pilot.eyeView(first);
   const fov=first?88:49;
   if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
-  const back=view===0?18:view===2?3:4, offset=view===0?6:view===2?0:2.4;
-  eye.set(p.x-dx*back+sideX*offset,p.y+[11,0,25,-1.35][view],p.z-dz*back+sideZ*offset);
+  const cruise=T.MathUtils.smoothstep(Math.abs(speed),0,9);
+  const back=view===0?12+4*cruise:view===2?3:4, offset=view===0?3.6+cruise:view===2?0:2.4;
+  eye.set(p.x-dx*back+sideX*offset,p.y+[6.8+2.6*cruise,0,25,-1.35][view],p.z-dz*back+sideZ*offset);
   eye.y=Math.max(eye.y,bed(eye.x,eye.z)+.42);
-  aim.set(p.x+dx*4,p.y+(view===3?-1.22:.1),p.z+dz*4);
+  const lead=view===0?2+2*cruise:4;
+  aim.set(p.x+dx*lead,p.y+(view===3?-1.22:.1),p.z+dz*lead);
+  let castleCameraBlocked=false;
   if(!pilot.aboard){
     const target=pilot.player.position;
     if(pilot.indoors){eye.set(target.x+1.1,target.y+6.4,target.z+2.3);aim.copy(target);aim.y+=.45;}
@@ -328,7 +418,12 @@ function frame(now){
       for(let step=1;step<=20;step++){
         const t=step/20,x=T.MathUtils.lerp(aim.x,eye.x,t),y=T.MathUtils.lerp(aim.y,eye.y,t),z=T.MathUtils.lerp(aim.z,eye.z,t);
         const deck=castleFloor(x,z,y);
-        if(highlandBlocked(x,z,y)||deck>aim.y&&Math.abs(deck-y)<.35){eye.lerp(aim,1-(step-1)/20);break;}
+        const lintel=Math.abs(x-keep.x)<2.5&&Math.abs(z-keep.z-9)<.74&&y>keep.y+3.02&&y<keep.y+4.75;
+        if(lintel||highlandBlocked(x,z,y)||deck>aim.y&&Math.abs(deck-y)<.35){
+          eye.lerp(aim,1-(step-1)/20);
+          castleCameraBlocked=true;
+          break;
+        }
       }
     }
   }
@@ -341,7 +436,7 @@ function frame(now){
       yaw+=Math.atan2(Math.sin(facing-yaw),Math.cos(facing-yaw))*blend;
       pitch=T.MathUtils.lerp(pitch,Math.atan2(aim.y,Math.hypot(aim.x,aim.z))+.09,blend);
     }
-    const angle=pilot.aboard?yaw+heading:yaw;
+    const angle=activities.mode==='helicopter'?yaw-activities.heading:pilot.aboard?yaw+heading:yaw;
     aim.set(Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),-Math.cos(angle)*Math.cos(pitch));
     camera.up.set(0,1,0);
     if(pilot.aboard){aim.applyQuaternion(boat.quaternion);camera.up.applyQuaternion(boat.quaternion);}
@@ -352,7 +447,7 @@ function frame(now){
     if(first){eye.set(0,1.96,-.52).applyQuaternion(plane.quaternion).add(plane.position);aim.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)).applyQuaternion(plane.quaternion).add(eye);}
     else{eye.set(0,4.4,9.6).applyAxisAngle(camera.up.set(0,1,0),activities.heading).add(plane.position);aim.copy(plane.position);aim.y+=.8;}
   }
-  if(activities.mode==='animal'&&!first){
+  if((activities.mode==='animal'||activities.mode==='helicopter')&&!first){
     const a=activities.heading,p=pilot.player.position;
     const back=activities.mount?.kind==='Eagle'?7:3.5;
     const height=marineRides[activities.mount?.kind]?1.32:2.05;
@@ -371,8 +466,30 @@ function frame(now){
       aim.copy(p);aim.y+=.5;
     }
   }
+  const framingFeed=activities.mode==='bearFeed'&&view===0;
+  if(framingFeed){
+    const player=pilot.player.position,bear=activities.animalSequence.animal.model.position;
+    aim.lerpVectors(player,bear,.42);aim.y+=1.04;
+    const dx=bear.x-player.x,dz=bear.z-player.z,range=Math.max(.1,Math.hypot(dx,dz));
+    const sideX=-dz/range,sideZ=dx/range;
+    const preferred=Math.sign((camera.position.x-aim.x)*sideX+(camera.position.z-aim.z)*sideZ)||1;
+    let clear=false;
+    for(const side of [preferred,-preferred]){
+      eye.set(aim.x+sideX*side*3.75,aim.y+1.72,aim.z+sideZ*side*3.75);
+      clear=true;
+      for(let i=2;i<=10;i++){
+        const t=i/10;
+        if(highlandBlocked(T.MathUtils.lerp(aim.x,eye.x,t),T.MathUtils.lerp(aim.z,eye.z,t),T.MathUtils.lerp(aim.y,eye.y,t))){
+          clear=false;
+          break;
+        }
+      }
+      if(clear)break;
+    }
+    if(!clear){eye.lerp(aim,.58);eye.y+=1;}
+  }
   highland.suit.visible=activities.mode==='glide'&&!first;
-  if(first||time<.12)camera.position.copy(eye);else camera.position.lerp(eye,1-Math.exp(-dt*7));
+  if(first||castleCameraBlocked||framingFeed||time<.12||camera.position.distanceToSquared(eye)>1600)camera.position.copy(eye);else camera.position.lerp(eye,1-Math.exp(-dt*7));
   camera.lookAt(aim);
   const under=camera.position.y<wave(camera.position.x,camera.position.z,time)-.05;
   sky.setHex(under?0x64c3bc:times[day].sky);scene.fog.color.copy(sky);scene.fog.density=under?.034:.005;
@@ -380,16 +497,16 @@ function frame(now){
   if(time-lastHUD>.12){lastHUD=time;updateHUD();}
   harbor.update(dt,time);
   effects.update(dt,time,renderer.getPixelRatio());
+  const casting=activities.mode==='fishing',sequence=activities.animalSequence;
+  const offering=sequence?.offering?sequence:null;
+  const fruitOffer=offering?.animal.kind==='Bear'?offering:null;
+  const hand=casting||offering||activities.harvest?.plucked?pilot.fishGrip.getWorldPosition(fishGrip):null;
+  fishing.draw({tip:casting?pilot.fishingTip.getWorldPosition(fishingTip):null,
+    hand,offering:fruitOffer?null:offering,time});
+  highland.drawFruit(hand,activities.harvest,fruitOffer);
   if(isSailboat())updateSailRig(boat);
   audio(pilot,speed,time,isSailboat());
   renderer.render(scene,camera);requestAnimationFrame(frame);
 }
 if(touchDevice)changeView();
 requestAnimationFrame(frame);
-
-
-
-
-
-
-

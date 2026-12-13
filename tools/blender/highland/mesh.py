@@ -51,6 +51,18 @@ class Shape:
         self.loft([[p+r*(u*math.cos(i*math.tau/n)+v*math.sin(i*math.tau/n)) for i in range(n)]
                    for p,r in ((a,r1),(b,r2))],color)
 
+    def branch(self,sections,color,n=9):
+        points=[Vector(point) for point,_ in sections]
+        loops=[]
+        normal=None
+        for i,(point,(_,radius)) in enumerate(zip(points,sections)):
+            axis=(points[min(i+1,len(points)-1)]-points[max(i-1,0)]).normalized()
+            normal=axis.orthogonal().normalized() if normal is None else (normal-axis*axis.dot(normal)).normalized()
+            tangent=axis.cross(normal)
+            loops.append([point+radius*(normal*math.cos(j*math.tau/n)+tangent*math.sin(j*math.tau/n))
+                          for j in range(n)])
+        self.loft(loops,color)
+
     def part(self, vertices, faces, color):
         start=len(self.vertices)
         self.vertices.extend((x,-z,y) for x,y,z in vertices)
@@ -88,6 +100,7 @@ class Shape:
         mesh.from_pydata(self.vertices,[],self.faces)
         mesh.update()
         for i in self.smooth_faces:mesh.polygons[i].use_smooth=True
+        mesh.validate(clean_customdata=False)
         attr=mesh.color_attributes.new(name='Color',type='FLOAT_COLOR',domain='POINT')
         attr.data.foreach_set('color',[v for color in self.colors for v in color])
         mat=bpy.data.materials.get('Highland pigment')
@@ -124,6 +137,7 @@ def distant(root):
     mod.ratio=.15
     bpy.context.view_layer.objects.active=proxy
     bpy.ops.object.modifier_apply(modifier=mod.name)
+    proxy.data.validate(clean_customdata=False)
     return proxy
 
 def export(name,roots,animated=False):
