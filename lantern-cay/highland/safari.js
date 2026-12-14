@@ -155,7 +155,7 @@ export function makeSafari(scene,critters,collisions){
     scene.add(a.shadow);
   }
   const meadow=makeMeadow(scene,random);
-  function update(p,dt){
+  function update(p,dt,carryingNestFlower=false){
     const close=Math.hypot(p.x-safari.x,p.z-safari.z)<72;
     meadow(close,p,dt);
     for(const a of herd){
@@ -163,10 +163,11 @@ export function makeSafari(scene,critters,collisions){
       if(!a.model.visible)continue;
       const pos=a.model.position,distance=p.distanceTo(pos);
       const controlled=a.mounted||a.mounting;
+      const watchingFlower=carryingNestFlower&&distance<4.5;
       a.rest=Math.max(0,(a.rest||0)-dt);
-      const alert=controlled||distance<5.4,flight=!controlled&&!a.rest&&distance<3.6;
+      const alert=controlled||distance<5.4,flight=!controlled&&!a.rest&&!watchingFlower&&distance<3.6;
       a.phase+=dt;a.timer-=dt;
-      if(controlled||a.rest){a.walk=false;a.target=a.angle;a.timer=2;}
+      if(controlled||a.rest||watchingFlower){a.walk=false;a.target=a.angle;a.timer=2;}
       else if(flight){
         a.target=Math.atan2(pos.x-p.x,pos.z-p.z);a.timer=1.6;a.walk=true;
       }else if(a.timer<=0){

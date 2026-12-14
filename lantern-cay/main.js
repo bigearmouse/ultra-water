@@ -341,7 +341,7 @@ function updateHUD(){
   if(!ride&&!sailing&&!pilot.swimming&&!pilot.indoors){
     if(Math.hypot(pilot.player.position.x-safari.x,pilot.player.position.z-safari.z)<14){
       el('leg').textContent='Safari Meadow';
-      el('destination').textContent=action?.startsWith('Catch ')?action:touchDevice?'Run close · Tap Catch':'Sprint close · E to catch';
+      el('destination').textContent=action?.startsWith('Catch ')?action:activities.nestFlower?'Walk up to a zebra or giraffe to offer the flower':touchDevice?'Run close · Tap Catch':'Sprint close · E to catch';
     }
     if(highland.deerApproaching())el('destination').textContent='Deer approaching';
     if(highland.wolfFollowing)el('destination').textContent='Wolf following';
@@ -350,6 +350,7 @@ function updateHUD(){
     if(highland.bearFollowing())el('destination').textContent='Bear following';
     if(activities.fishingNotice)el('destination').textContent=activities.fishingNotice;
     if(activities.flowers)el('destination').textContent+=' · '+activities.flowers+(activities.flowers===1?' flower':' flowers');
+    if(activities.nestFlower)el('destination').textContent+=' · Nest flower';
     if(activities.fish)el('destination').textContent+=' · '+activities.fish+' fish';
     if(below(pilot.player.position)){
       el('destination').textContent=cellarStatus(pilot.player.position);
@@ -414,7 +415,7 @@ function frame(now){
   const sprint=Boolean(has('ShiftLeft','ShiftRight'));
   activities.sprinting(sprint&&!activities.mode&&!pilot.aboard&&!pilot.swimming&&!pilot.indoors&&Math.hypot(forward,left)>.25,dt);
   const playerOnWater=pilot.aboard||pilot.swimming||activities.mode==='surf'||Boolean(marineRides[activities.mount?.kind]);
-  highland.update(pilot.aboard?boat.position:pilot.player.position,dt,playerOnWater);
+  highland.update(pilot.aboard?boat.position:pilot.player.position,dt,playerOnWater,activities.nestFlower&&!playerOnWater&&!activities.mode);
   const onFoot=!pilot.aboard&&!pilot.indoors&&!pilot.swimming&&!pilot.transferLabel;
   activities.updateFishing(pilot.player,dt,!activities.mode&&onFoot);
   const beforeFeeding=activities.mode;

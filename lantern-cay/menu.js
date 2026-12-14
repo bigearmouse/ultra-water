@@ -20,12 +20,12 @@ export function gameMenu(clearInput){
     </details>
     <details id="riding-guide"><summary>How to ride animals</summary>
       <p><b>Getting on</b> · Approach until the action appears. Press E or tap the action button. Press E again on safe ground or in the water to dismount.</p>
-      <p><b>Zebra &amp; giraffe</b> · Find Safari Meadow between the airport and castle. Hold Shift or Run to close the gap. Choose Catch within 2.4 m and let the sailor climb on. No food needed.</p>
+      <p><b>Zebra &amp; giraffe</b> · Pick a colorful nest flower beneath an eagle nest tree. Walk up to a zebra or giraffe in Safari Meadow between the airport and castle. It will pause as you approach. Choose Offer nest flower, then Ride. You can also sprint up to either animal and choose Catch.</p>
       <p><b>Deer</b> · Pick a wildflower. Offer it near a deer and wait for it to approach, then choose Ride deer.</p>
       <p><b>Bear</b> · Climb a fruiting baobab with W. Pick fruit at the top, come down and offer it near a bear. Wait for feeding to finish, then ride.</p>
       <p><b>Wolf</b> · Sprint up and catch it, or cast at Fishing on the chart. Reel in when a fish bites, then approach the wolf that follows you.</p>
       <p><b>Land controls</b> · W/S forward and reverse, A/D turn. Hold Shift to sprint on zebras, giraffes and wolves. Press Space or tap Jump just before a rock or fallen log on any of these three mounts. Release before jumping again.</p>
-      <p><b>Eagle</b> · Look for mushrooms beside a nest tree. Climb to the top and choose Catch eagle. W launches and climbs. Release W to glide, steer with A/D and hold S to land before dismounting.</p>
+      <p><b>Eagle</b> · Look for colorful flowers beneath a nest tree. Pick a nest flower before climbing. At the top, offer it to the eagle and choose Catch eagle when it moves closer. An occupied nest is dangerous without a flower. Hold W to launch and climb, release W to glide, steer with A/D and hold S to descend.</p>
       <p><b>Turtle, dolphin &amp; shark</b> · Swim close and choose Ride. Use W/S for speed and A/D to turn. F dives and Space rises. Press Space at the surface on a dolphin to leap.</p>
       <p><b>Touch controls</b> · Steer with the left stick and drag to look in first person. Use the Run, Dive, Rise and Jump buttons when shown.</p>
       <p><b>Quick start</b> · Join the harbor in Crew, select Explore or Race, choose the terrain and ride, then Ready and Start.</p>

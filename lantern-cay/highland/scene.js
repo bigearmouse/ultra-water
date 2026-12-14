@@ -175,6 +175,7 @@ export function makeHighland(scene){
         cluster.position.set(px,y,pz);
         cluster.rotation.y=angle;
         scene.add(cluster);
+        flowers.push({plant:cluster,regrow:0,nestFlower:true});
       }
     }
     const mushroom=source.getObjectByName('Mushrooms'),transform=new T.Object3D();
@@ -330,11 +331,11 @@ export function makeHighland(scene){
     wolf.model.rotation.y=wolf.angle+Math.PI;
     animateAnimal(wolf,pace,dt);
   }
-  function nearbyFlower(p){
-    return flowers.find(f=>f.regrow===0&&f.plant.position.distanceTo(p)<1.36);
+  function nearbyFlower(p,nestFlower=false){
+    return flowers.find(f=>Boolean(f.nestFlower)===nestFlower&&f.regrow===0&&f.plant.position.distanceTo(p)<1.36);
   }
-  function pickFlower(p){
-    const flower=nearbyFlower(p);
+  function pickFlower(p,nestFlower=false){
+    const flower=nearbyFlower(p,nestFlower);
     if(!flower)return false;
     flower.regrow=35;flower.plant.visible=false;return true;
   }
@@ -440,7 +441,7 @@ export function makeHighland(scene){
     fruitAt,pickFruit,drawFruit,bearForOffer,offerFruit,canFeedBear,feedBear,
     bearApproaching:()=>critters.some(a=>a.kind==='Bear'&&a.called>0),
     bearFollowing:()=>critters.some(a=>a.kind==='Bear'&&a.fed>0&&!a.mounted),
-    eagleAtPerch,releaseEagle,animateAnimal,animalModel:kind=>kind==='Zebra'||kind==='Giraffe'?updateSafari?.remote(kind):animalTypes.get(kind)?.clone(),get ready(){return ready;},update(p,dt,playerOnWater=false){
+    eagleAtPerch,releaseEagle,animateAnimal,animalModel:kind=>kind==='Zebra'||kind==='Giraffe'?updateSafari?.remote(kind):animalTypes.get(kind)?.clone(),get ready(){return ready;},update(p,dt,playerOnWater=false,carryingNestFlower=false){
     wolfWaiting=playerOnWater;
     if(!started&&Math.hypot(p.x-island.x,p.z-island.z)<230){started=true;load().catch(console.error);}
     for(const m of mushrooms){
@@ -477,7 +478,7 @@ export function makeHighland(scene){
       animateAnimal(a,kick>0?2:0,dt);
       if(kick>0&&a.feet)a.feet.rotation.x=strike*.95;
     }
-    updateSafari?.(p,dt);
+    updateSafari?.(p,dt,carryingNestFlower);
     for(const a of critters){
       if(a.safari||a.mounted)continue;
       const pos=a.model.position,range=Math.hypot(p.x-pos.x,p.z-pos.z);
