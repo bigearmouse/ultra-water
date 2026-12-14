@@ -322,17 +322,23 @@ export function islandActivities(assets,reef,splash,fishing){
     if(mode==='animal'&&mount.kind==='Eagle'){flyEagle(player,input,dt,time);return;}
     if(mode==='animal'){
       const animal=mount.model,pos=animal.position;
-      heading+=input.left*1.8*dt;
+      const turnRate=2.8-MathUtils.smoothstep(Math.abs(speed),0,5);
+      const nextHeading=heading+input.left*turnRate*dt;
+      if(input.left&&assets.collisions.canMove(mount,pos.x,pos.y,pos.z,nextHeading))heading=nextHeading;
+      animal.rotation.y=heading;
       const wolf=mount.kind==='Wolf';
       const limit=mount.kind==='Zebra'?(input.sprint?11.6:7.8):
         mount.kind==='Giraffe'?(input.sprint?9.4:6.1):
         wolf&&input.sprint?12.6:mount.kind==='Bear'?5.4:7.3;
-      if(!airborne||input.forward) speed=damp(speed,input.forward*(input.forward<0?1.7:limit),airborne?1.8:4,dt);
+      if(!airborne||input.forward){
+        const response=airborne?1.8:input.forward*speed<=0?12:5;
+        speed=damp(speed,input.forward*(input.forward<0?3:limit),response,dt);
+      }
       if((wolf||mount.safari)&&input.jump&&!jumpHeld&&!airborne){airborne=true;jumpVelocity=7.05;}
       jumpHeld=Boolean(input.jump);
       const x=pos.x-Math.sin(heading)*speed*dt,z=pos.z-Math.cos(heading)*speed*dt;
       const ground=bed(x,z);
-      const padding=mount.safari?hoofPadding:.13;
+      const padding=mount.safari?hoofPadding:.35;
       const floor=Math.max(ground,trailObstacleTop(x,z,padding));
       if(airborne){
         const verticalStep=(jumpVelocity-8.1*dt)*dt;
@@ -353,11 +359,30 @@ export function islandActivities(assets,reef,splash,fishing){
           speed=0;
           if(jumpVelocity<=0&&safeY<=under){airborne=false;jumpVelocity=0;}
         }
-      }else if(ground>.45&&floor-pos.y<Math.max(.16,Math.abs(speed*dt)*.85)&&assets.collisions.canMove(mount,x,floor,z)){
+      }else if(ground>.45&&floor<=Math.max(ground,pos.y+.16)&&floor-pos.y<Math.max(.16,Math.abs(speed*dt)*.85)&&assets.collisions.canMove(mount,x,floor,z)){
         pos.set(x,floor,z);
-      }else speed=0;
+      }else{
+        // Keep the forward component along a clear edge. Never redirect
+        // a head-on collision into a full-speed sideways movement.
+        const distance=speed*dt;
+        const preferred=input.left<0?-1:1;
+        speed=0;
+        for(const angle of [.35,-.35,.7,-.7,1.05,-1.05,1.32,-1.32]){
+          const step=distance*Math.cos(angle);
+          const direction=heading+preferred*angle;
+          const px=pos.x-Math.sin(direction)*step,pz=pos.z-Math.cos(direction)*step;
+          const groundY=bed(px,pz);
+          if(groundY<=.45)continue;
+          const top=Math.max(groundY,trailObstacleTop(px,pz,padding));
+          if(top>Math.max(groundY,pos.y+.16)||top-pos.y>=Math.max(.16,Math.abs(step)*.85))continue;
+          if(!assets.collisions.canMove(mount,px,top,pz))continue;
+          pos.set(px,top,pz);
+          speed=dt>0?step/dt:0;
+          break;
+        }
+      }
       jumpPose=damp(jumpPose,airborne?1:0,17,dt);
-      animal.rotation.y=heading;mount.angle=heading-Math.PI;
+      mount.angle=heading-Math.PI;
       const strideBounce=assets.animateAnimal(mount,Math.abs(speed),dt,jumpPose);
       const bounce=(wolf||mount.safari)?strideBounce:.033*Math.sin(mount.phase*2)*Math.min(1,Math.abs(speed));
       p.copy(pos);p.y+=(mount.seat??rideSeat[mount.kind])+bounce;

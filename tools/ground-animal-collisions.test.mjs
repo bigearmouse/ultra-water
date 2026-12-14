@@ -6,6 +6,20 @@ import {registerTree,registerTrailObstacle,highlandBed,keep} from '../lantern-ca
 
 const animal=(kind,x,y,z)=>({kind,model:{position:new Vector3(x,y,z)}});
 
+for(const x of [148,152])registerTree(x,27,.85,20);
+for(const kind of ['Giraffe','Zebra','Bear','Wolf','Deer']){
+  test(kind+' can ride between trunks and beside another mount without crossing either',()=>{
+    const mount={...animal(kind,150,8,30),mounted:true};
+    const neighbor=animal('Giraffe',151.65,8,28);
+    const collision=groundAnimalCollisions([mount,neighbor]);
+    assert.ok(collision.canMove(mount,150,8,25));
+    assert.equal(collision.canMove(mount,152,8,28),false);
+    neighbor.model.position.set(180,8,28);
+    assert.ok(collision.canMove(mount,150,8,25));
+    assert.equal(collision.canMove(mount,148,8,27),false);
+  });
+}
+
 for(const kind of ['Zebra','Giraffe']){
   test(kind+' must clear low trail obstacles and still avoid trunks in the air',()=>{
     const x=kind==='Zebra'?108:114,z=5,y=highlandBed(x,z);

@@ -118,7 +118,10 @@ export function sailor(profile={},emitStroke){
     joint.add(upper);
     if(!arm){
       const shin=sculpture(({rod,oval})=>{
-        rod([0,0,0],[0,-.12,0],.087,.075,navy,14);
+        rod([0,0,0],[0,-.16,0],.087,.075,navy,14);
+        oval(navy,0,0,0,.087,.075,.087);
+      },true);
+      const boot=sculpture(({rod,oval})=>{
         oval(0x634739,0,-.144,.018,.094,.105,.110);
         oval(0x765342,0,-.189,.087,.107,.068,.158);
         oval(0x483930,0,-.229,.083,.110,.029,.164);
@@ -128,7 +131,12 @@ export function sailor(profile={},emitStroke){
           rod([-.044,y,z],[.044,y-.003,z+.012],.006,.006,0xd0ab7d,7);
         }
       },true);
-      shin.scale.set(.88,1.22,.94);
+      shin.geometry.scale(.88,1.22,.94);
+      boot.geometry.scale(.88,1.22,.94);
+      boot.geometry.translate(0,.20,0);
+      boot.position.y=-.20;
+      shin.add(boot);
+      joint.userData.boot=boot;
       shin.position.y=-.25;joint.add(shin);joint.userData.shin=shin;
     }
     body.add(joint);return joint;
@@ -326,17 +334,19 @@ export function sailor(profile={},emitStroke){
     effort=damp(effort,swimming?stride:0,5,dt);
     divePose=damp(divePose,dive,8,dt);
     run=damp(run,running*stride,11,dt);
-    walkPhase=(walkPhase+dt*(lerp(.65,1.78,gait)+.67*run))%1;
+    // Stop the step clock when blocked, and shorten the stride at joystick speeds.
+    const cadence=1.64+.62*run;
+    walkPhase=(walkPhase+dt*cadence*Math.sqrt(swimming?0:stride))%1;
     const advance=dt*lerp(.33,.74,effort);
     strokePhase=(strokePhase+advance)%1;
     const step=walkPhase*2*Math.PI,stroke=strokePhase*2*Math.PI;
     const walkWeight=gait*(1-grip),swimWeight=smoothstep(wading,.03,.97);
     driving.visible=fishingRod.visible=false;
     body.rotation.set(
-      lerp((.085+.16*run)*walkWeight,lerp(.09+.58*effort,1.10,divePose),swimWeight),
-      .085*Math.sin(step)*walkWeight,lerp(.045*Math.sin(step)*walkWeight,.018*Math.sin(stroke)*(1-effort),swimWeight)
+      lerp((.045+.08*run)*walkWeight,lerp(.09+.58*effort,1.10,divePose),swimWeight),
+      .046*Math.sin(step)*walkWeight,lerp(.02*Math.cos(step)*walkWeight,.018*Math.sin(stroke)*(1-effort),swimWeight)
     );
-    body.position.y=lerp(.009*Math.sin(t*2.4)+.036*(1-Math.cos(step*2))*.5*walkWeight,
+    body.position.y=lerp(.005*Math.sin(t*2.4)*(1-walkWeight)-(.008+.048*Math.sin(step)**2)*walkWeight,
       .024*Math.sin(stroke*2),swimWeight)-.13*grip;
     for(let i=0;i<2;i++){
       const side=i?1:-1,a=step+i*Math.PI,swing=Math.sin(a);
@@ -345,14 +355,24 @@ export function sailor(profile={},emitStroke){
       const tread=stroke+i*Math.PI;
       const tuck=smoothstep(strokePhase,.32,.61)*(1-smoothstep(strokePhase,.70,.89));
       const spread=smoothstep(strokePhase,.52,.73)*(1-smoothstep(strokePhase,.76,.96));
-      const knee=(.54+.42*run)*smoothstep(swing,0,.82)*walkWeight;
-      legs[i].rotation.x=lerp((.50+.29*run)*swing*walkWeight-.28*knee-1.42*grip,
+      // Local +Z is forward. Lift only the returning foot and solve the
+      // two leg segments from the desired ankle position.
+      const recovery=Math.max(0,-Math.cos(a));
+      const lift=(.085+.09*run)*recovery**2*walkWeight;
+      const reach=(.206+.068*run)*swing*walkWeight;
+      const down=.45+body.position.y+.13*grip-lift;
+      const knee=Math.acos(T.MathUtils.clamp((reach*reach+down*down-.25**2-.20**2)/.1,-1,1))*smoothstep(walkWeight,0,.15);
+      const hip=Math.atan2(reach,down)-Math.atan2(.20*Math.sin(knee),.25+.20*Math.cos(knee));
+      legs[i].rotation.x=lerp(hip-body.rotation.x*walkWeight-1.42*grip,
         lerp(.29+.17*Math.sin(tread),-.08-.72*tuck,effort),swimWeight);
       legs[i].userData.shin.rotation.x=lerp(knee+1.45*grip,lerp(.39+.17*Math.cos(tread),.10+1.29*tuck,effort),swimWeight);
+      legs[i].userData.boot.rotation.x=(.22*recovery*walkWeight-hip-knee)*(1-swimWeight);
+      legs[i].userData.shin.rotation.z=0;
       legs[i].rotation.z=side*.65*spread*swimWeight*effort;
       legs[i].userData.shin.rotation.y=side*.55*spread*swimWeight*effort;
       arms[i].visible=true;
-      arms[i].rotation.x=-(.46+.29*run)*swing*walkWeight-1.14*grip;
+      arms[i].rotation.x=-(.36+.24*run)*swing*walkWeight-1.14*grip;
+      arms[i].rotation.y=0;
       arms[i].rotation.z=-side*.34*grip;
       if(swimWeight<.025)continue;
       strokePath.getPointAt(cycle,target);
