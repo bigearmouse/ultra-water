@@ -1,6 +1,8 @@
+import {worldPicker} from './world-picker.js';
+import {world} from './world-seed.js';
 import crest from './cay.svg?url';
 export function gameMenu(clearInput){
-  const desktop=location.search==='?desktop'&&location.host==='127.0.0.1:52187';
+  const desktop=new URLSearchParams(location.search).has('desktop')&&location.host==='127.0.0.1:52187';
   const menu=document.createElement('dialog');
   menu.id='voyage';menu.setAttribute('aria-labelledby','game-title');
   menu.innerHTML=`
@@ -16,12 +18,26 @@ export function gameMenu(clearInput){
       <label>Reduce motion effects <input type="checkbox" id="calm"></label>
       <button id="screen">Fullscreen</button>
     </details>
+    <details id="riding-guide"><summary>How to ride animals</summary>
+      <p><b>Getting on</b> · Approach until the action appears. Press E or tap the action button. Press E again on safe ground or in the water to dismount.</p>
+      <p><b>Zebra &amp; giraffe</b> · Find Safari Meadow between the airport and castle. Hold Shift or Run to close the gap. Choose Catch within 2.4 m and let the sailor climb on. No food needed.</p>
+      <p><b>Deer</b> · Pick a wildflower. Offer it near a deer and wait for it to approach, then choose Ride deer.</p>
+      <p><b>Bear</b> · Climb a fruiting baobab with W. Pick fruit at the top, come down and offer it near a bear. Wait for feeding to finish, then ride.</p>
+      <p><b>Wolf</b> · Sprint up and catch it, or cast at Fishing on the chart. Reel in when a fish bites, then approach the wolf that follows you.</p>
+      <p><b>Land controls</b> · W/S forward and reverse, A/D turn. Hold Shift to sprint on zebras, giraffes and wolves. Press Space or tap Jump just before a rock or fallen log on any of these three mounts. Release before jumping again.</p>
+      <p><b>Eagle</b> · Look for mushrooms beside a nest tree. Climb to the top and choose Catch eagle. W launches and climbs. Release W to glide, steer with A/D and hold S to land before dismounting.</p>
+      <p><b>Turtle, dolphin &amp; shark</b> · Swim close and choose Ride. Use W/S for speed and A/D to turn. F dives and Space rises. Press Space at the surface on a dolphin to leap.</p>
+      <p><b>Touch controls</b> · Steer with the left stick and drag to look in first person. Use the Run, Dive, Rise and Jump buttons when shown.</p>
+      <p><b>Quick start</b> · Join the harbor in Crew, select Explore or Race, choose the terrain and ride, then Ready and Start.</p>
+    </details>
     <details><summary>How to play</summary>
       <p>W A S D or arrows · Move and steer<br>E · Interact, board or dismount<br>C · Change camera<br>First person · Click and move the mouse<br>Shift · Sprint &nbsp; Space · Jump or surface<br>F · Dive while swimming<br>Esc · Menu or release the mouse</p>
+      <p>Open Chart and track the Starfall wreck. Stop by the red dive buoy, go swimming and hold F to descend. Find five gold markers and press E near each chest. Space brings you back to the surface.</p>
       <p>Open Crew to choose an activity, terrain and ride. Select Ready, then Start.</p>
     </details>
     <button id="quit">Quit to desktop</button>`;
   document.body.append(menu);
+  worldPicker(menu,desktop);
   const el=id=>document.getElementById(id);
   let first=desktop;
   function preference(id,fallback,apply){
@@ -54,9 +70,9 @@ export function gameMenu(clearInput){
     clearInput();
     if(document.pointerLockElement)document.exitPointerLock();
     el('economy').checked=el('saver').getAttribute('aria-pressed')==='true';
-    el('edition').textContent=first?'Island adventures':solo()?'Paused':'Shared harbor';
+    el('edition').textContent=first?world.title:solo()?'Paused':'Shared harbor';
     el('voyage-note').textContent=first?'Sail the seas. Ride the wild. Touch the sky.':solo()?'Your voyage is paused.':'The world and race clock keep running.';
-    el('continue').textContent=first?'Begin voyage':'Resume';
+    el('continue').textContent=first?(world.classic?'Begin voyage':'Continue · '+world.code):'Resume';
     document.body.classList.add('in-menu');
     menu.showModal();
   }

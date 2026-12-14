@@ -20,6 +20,12 @@
 .crew-controls{display:flex;gap:6px;flex-wrap:wrap}.crew-controls button{color:#173d42;background:#ffdfa4;border:0;border-radius:18px;padding:7px 12px}
 #race-status{top:90px;left:3vw;max-width:min(330px,92vw);pointer-events:none}
 @media(max-width:580px){#lobby{top:90px}#race-status{top:98px}}
+#invites{border-block:1px solid #ffffff38;padding:9px 0}
+#invites summary{cursor:pointer;color:#ffdfa4}
+#invites p{line-height:1.4;font-size:14px}
+#invite-url{box-sizing:border-box;width:100%;padding:8px;border:0;border-radius:5px;color:#143a3c;background:#fff1d6;margin-bottom:8px}
+#email-invite{font:inherit;color:#ffdfa4;padding:6px}
+#invite-result{display:block;font-size:13px;margin-top:6px}
 #wardrobe{margin:9px 0}#wardrobe summary{cursor:pointer}#wardrobe label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px}#wardrobe input,#wardrobe select{width:57%;min-width:0;font:inherit;border:0;border-radius:4px;padding:5px;color:#143a3c;background:#fff1d6}
 #sail-controls{position:fixed;z-index:2;right:3vw;top:84px;display:grid;gap:6px;width:min(212px,52vw);padding:9px 11px;background:#11393bef;border:1px solid #ffffff47;border-radius:8px}
 #sail-controls button{background:#ffdfa4;color:#173d42;border:0;border-radius:16px;padding:6px}
@@ -55,3 +61,16 @@
 #game-title em{display:block;font-size:.72em;color:#ffc688}
 @media(max-width:720px){.identity .crest{display:none}.identity h1{font-size:17px}.identity{max-width:36vw}}
 @media(max-height:650px){#voyage .pennant img{width:42px;height:42px}#voyage #game-title{font-size:36px}}
+#hunt{display:block;width:100%;padding:10px;background:#ffda95;color:#143b41;border:0;border-radius:8px;font-weight:600}
+#riding-guide b{color:#ffce8b}
+#riding-guide p{margin-bottom:12px}
+#worlds[open]{padding-bottom:14px}
+#worlds #current-world{color:#ffcf88;font-weight:600;overflow-wrap:anywhere;margin-bottom:8px}
+#worlds label{margin:6px 0}
+#worlds :is(input,select){font:inherit;color:#fff5db;background:#103238;border:1px solid #96cfc977;padding:8px;border-radius:7px;width:62%;max-width:62%}
+#worlds button{margin:3px 0 10px;padding:9px}
+#worlds #generate{background:#ffcb8e;color:#123739}
+#worlds p{font-size:13px;margin-bottom:6px}
+#share-message{overflow-wrap:anywhere}
+.identity .subtitle{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:720px){.identity .subtitle{max-width:25vw}}

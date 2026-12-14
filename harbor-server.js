@@ -1,16 +1,17 @@
 import {crewProfile} from './lantern-cay/crew-profile.js';
 import {randomUUID} from 'node:crypto';
-import {courses,rides,raceMode,grid} from './lantern-cay/regatta.js';
+import {normalize} from './lantern-cay/world-seed.js';
+import {coursesFor,rides,raceMode,grid} from './lantern-cay/regatta.js';
 
 export function harborMiddleware(){
-  const players=new Map();
-  let race=null;
-  function update(now){
+  const rooms=new Map();
+  function update(room,now){
+    const {players,race}=room;
     for(const [id,p] of players)if(now-p.seen>20000)players.delete(id);
     if(!race)return;
     for(const r of race.entries)if(!players.has(r.id)&&r.finish===null)r.withdrawn=true;
     if(race.done===null&&(race.entries.every(r=>r.finish!==null||r.withdrawn)||now>race.start+1800000))race.done=now;
-    if(race.done!==null&&now-race.done>10000)race=null;
+    if(race.done!==null&&now-race.done>10000)room.race=null;
   }
   return async(req,res,next)=>{
     if(req.url?.split('?')[0]!=='/api/harbor')return next();
@@ -23,7 +24,24 @@ export function harborMiddleware(){
       if(origin && origin!==process.env.HARBOR_PUBLIC_ORIGIN && new URL(origin).host!==req.headers.host)
         return reply(403,{error:'Different harbor'});
       let body='';for await(const part of req){body+=part;if(body.length>4096)return reply(413,{error:'Message too large'});}
-      const m=JSON.parse(body),now=Date.now();update(now);
+      const m=JSON.parse(body),now=Date.now();
+      const code=normalize(m.world??'CLASSIC');
+      if(!code)return reply(400,{error:'Invalid world seed'});
+      if(m.op==='join'){
+        for(const [id,other] of rooms){
+          update(other,now);
+          if(!other.players.size)rooms.delete(id);
+        }
+        if(!rooms.has(code)){
+          if(rooms.size>=64)return reply(503,{error:'Harbors busy. Try again shortly.'});
+          rooms.set(code,{players:new Map(),courses:coursesFor(code),race:null});
+        }
+      }
+      const room=rooms.get(code);
+      if(!room)return reply(401,{error:'Join this world first'});
+      update(room,now);
+      const {players,courses}=room;
+      let {race}=room;
       let p=players.get(m.id);
       if(m.op==='join'){
         if(players.size>=6)return reply(409,{error:'Harbor full (6 sailors)'});
@@ -33,17 +51,18 @@ export function harborMiddleware(){
       }else{
         if(!p||p.token!==m.token)return reply(401,{error:'Session ended. Join the harbor again.'});
         p.seen=now;
-        if(m.op==='leave'){players.delete(p.id);update(now);return reply(200,{});}
+        if(m.op==='leave'){players.delete(p.id);update(room,now);return reply(200,{});}
         if(m.state){
-          const {boat,avatar,mode,moving,sails,vehicle,species,mountSpeed,mountAir}=m.state;
+          const {boat,avatar,mode,moving,sails,vehicle,species,mountSpeed,mountAir,mountScale}=m.state;
           if(![boat,avatar].every(v=>Array.isArray(v)&&v.length===4&&v.every(n=>Number.isFinite(n)&&Math.abs(n)<10000))||!['helm','walk','swim','dive','flight','surf','glide','climb','animal','fishing','helicopter'].includes(mode))return reply(400,{error:'Invalid sailor position'});
           const rig=Array.isArray(sails)&&sails.length===2&&sails.every(Number.isFinite)?[Math.min(1,Math.max(0,sails[0])),Math.min(1.4,Math.max(0,sails[1]))]:undefined;
           const riding=mode==='flight'||mode==='surf'||mode==='glide'||mode==='animal';
-          if(mode==='animal'&&!['Deer','Bear','Wolf','Eagle','Turtle','Shark','Dolphin'].includes(species))return reply(400,{error:'Invalid mount'});
+          if(mode==='animal'&&!['Deer','Bear','Wolf','Eagle','Turtle','Shark','Dolphin','Zebra','Giraffe'].includes(species))return reply(400,{error:'Invalid mount'});
           if(riding&&!(Array.isArray(vehicle)&&vehicle.length===6&&vehicle.every(n=>Number.isFinite(n)&&Math.abs(n)<10000)))return reply(400,{error:'Invalid vehicle position'});
           p.state={boat,avatar,mode,moving:!!moving,sails:rig,vehicle:riding?vehicle:undefined,species:mode==='animal'?species:undefined,
-            mountSpeed:mode==='animal'&&species==='Wolf'&&Number.isFinite(mountSpeed)?Math.min(13,Math.max(0,mountSpeed)):undefined,
-            mountAir:mode==='animal'&&species==='Wolf'&&Number.isFinite(mountAir)?Math.min(1,Math.max(0,mountAir)):undefined};
+            mountScale:mode==='animal'&&['Zebra','Giraffe'].includes(species)&&Number.isFinite(mountScale)?Math.min(1.1,Math.max(.65,mountScale)):undefined,
+            mountSpeed:mode==='animal'&&['Wolf','Zebra','Giraffe'].includes(species)&&Number.isFinite(mountSpeed)?Math.min(13,Math.max(0,mountSpeed)):undefined,
+            mountAir:mode==='animal'&&['Wolf','Zebra','Giraffe'].includes(species)&&Number.isFinite(mountAir)?Math.min(1,Math.max(0,mountAir)):undefined};
 
         }
         const activity=m.activity==='explore'?'explore':'race';
@@ -58,7 +77,7 @@ export function harborMiddleware(){
             const id=randomUUID();
             starters.forEach((v,lane)=>{v.trip={id,type:v.type,ride:v.ride,lane};});
           }else{
-            race={type:p.type,id:randomUUID(),start:now+5000,done:null,entries:starters.map((v,lane)=>({id:v.id,name:v.name,lane,ride:v.ride,distance:Math.hypot((lane-2.5)*(p.type==='Land'?3.4:1.5),12),next:0,finish:null,withdrawn:false}))};
+            race=room.race={type:p.type,id:randomUUID(),start:now+5000,done:null,entries:starters.map((v,lane)=>({id:v.id,name:v.name,lane,ride:v.ride,distance:Math.hypot((lane-2.5)*(p.type==='Land'?3.8:1.5),12),next:0,finish:null,withdrawn:false}))};
             for(const v of starters)v.trip=null;
           }
           for(const v of starters)v.ready=false;
@@ -75,9 +94,9 @@ export function harborMiddleware(){
               r.distance=Math.hypot(x-nextX,z-nextZ,race.type==='Air'&&r.next===course.length-1?y-55:0);
             }}
         }
-        update(now);
+        update(room,now);race=room.race;
       }
-      reply(200,{id:p.id,...(m.op==='join'?{token:p.token,spawn:grid(p.slot)}:{}),now,race,trip:p.trip,
+      reply(200,{world:code,id:p.id,...(m.op==='join'?{token:p.token,spawn:grid(p.slot)}:{}),now,race,trip:p.trip,
         players:[...players.values()].map(({id,slot,name,profile,state,ready,type,activity})=>({id,slot,name,profile,state,ready,type,activity}))});
     }catch{if(!res.headersSent)reply(400,{error:'Invalid harbor request'});}
   };

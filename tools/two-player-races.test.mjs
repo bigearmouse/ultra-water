@@ -13,8 +13,11 @@ test('a close finish shows the time difference to both players',()=>{
   }
 });
 
-for(const [type,rides] of Object.entries({Water:['Boat','Dolphin'],Land:['Wolf','On foot'],Air:['Airplane','Eagle']})){
-  test(type+' two-player standings and finish flag',async t=>{
+for(const [type,rides] of [
+  ['Water',['Boat','Dolphin']],['Land',['Wolf','On foot']],
+  ['Land',['Zebra','Giraffe']],['Air',['Airplane','Eagle']]
+]){
+  test(type+' two-player standings and finish flag · '+rides.join(' vs '),async t=>{
     let now=1_000_000;
     t.mock.method(Date,'now',()=>now);
     const server=createServer(harborMiddleware());

@@ -1,13 +1,13 @@
-import {highlandBed,highlandBlocked} from './ground.js';
+import {highlandBed,highlandBlocked,hoofPadding} from './ground.js';
 
 // Conservative footprints include the snout and tail even when the animal turns in place.
-const bodies={Bear:{radius:1.5,height:1.9},Deer:{radius:1.5,height:2.4},Wolf:{radius:1.55,height:2}};
+const bodies={Giraffe:{radius:1.85,height:5},Zebra:{radius:1.82,height:2.6},Bear:{radius:1.5,height:1.9},Deer:{radius:1.5,height:2.4},Wolf:{radius:1.55,height:2}};
 
 export function groundAnimalCollisions(animals){
   let peers=[];
   function blocked(animal,x,y,z,from){
     const {radius,height}=bodies[animal.kind];
-    if(highlandBlocked(x,z,y,radius,height))return true;
+    if(highlandBlocked(x,z,y,radius,height,animal.safari?hoofPadding:undefined))return true;
     function overlaps(kind,pos){
       const other=bodies[kind];
       if(y>=pos.y+other.height||y+height<=pos.y)return false;

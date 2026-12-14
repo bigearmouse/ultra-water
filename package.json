@@ -5,6 +5,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "start": "node serve-harbor.js",
     "build:windows": "npm run build && node desktop/package.mjs"
   },
   "keywords": [],

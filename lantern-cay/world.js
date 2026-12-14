@@ -4,11 +4,12 @@ import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import {highlandBed,registerTree} from './highland/ground.js';
-export const islands=[
+import {world,worldIslands,hash} from './world-seed.js';
+export const islands=worldIslands(world,[
   {x:-18,z:-10,rx:12,rz:11,h:3.1},{x:17,z:-35,rx:13,rz:9,h:4.6},
   {x:-39,z:-39,rx:17,rz:13,h:6},{x:44,z:7,rx:9,rz:7,h:2.6},
   {x:-40,z:24,rx:9,rz:7,h:2.1},{x:2,z:-76,rx:21,rz:13,h:9},
-];
+]);
 export const cottages=[[-16,-10,1,-.27],[-22,-12,.82,.49],[-20,-6,.74,.13]];
 export const obstacles=[{x:17,z:-35,r:1.65}];
 export const cargo=[[-8.55,-7.54],[-7.8,-7.54],[-7.05,-7.54]];
@@ -22,14 +23,22 @@ function harborBed(x,z){
   let y=-2.65-.42*Math.sin(x*.15)*Math.cos(z*.14)-Math.max(0,rim-31)*.085;
   for(const a of islands){
     const u=(x-a.x)/a.rx,v=(z-a.z)/a.rz;
-    const edge=1+.06*Math.sin(3*Math.atan2(v,u)+a.x)+.045*Math.sin(5*Math.atan2(v,u));
+    const angle=Math.atan2(v,u);
+    const cut=world.classic||a===islands[0]||a===islands[1]||a===islands[3]?0:.13*Math.sin(4*angle+world.phase+a.z);
+    const edge=1+.06*Math.sin(3*angle+a.x)+.045*Math.sin(5*angle)+cut;
     y=Math.max(y,a.h*(1-(u*u+v*v)/edge));
+  }
+  const basin=Math.hypot(x-world.x,z-world.z);
+  if(basin<16){
+    const t=T.MathUtils.smoothstep(basin,8,16);
+    const ledges=Math.sin(1.66*basin+.8*Math.sin(x+z))+.56*Math.sin(2.2*x+z)*Math.cos(1.3*z)+.31*Math.sin(4*z-x);
+    y=T.MathUtils.lerp(-22,y,t)+4*t*(1-t)*ledges;
   }
   // Grade the beach below the planks, feathering back into the village path.
   const distance=Math.hypot(Math.max(0,Math.abs(x+7.3)-3.9),Math.max(0,Math.abs(z+7)-1.05));
   return T.MathUtils.lerp(Math.min(y,.76),y,T.MathUtils.smoothstep(distance,0,1.4));
 }
-let seed=43817;
+let seed=world.classic?43817:hash(world.code+'/harbor');
 export function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
 const color=new T.Color(), up=new T.Vector3(0,1,0);
 export function sculpture(build,smooth=false){
@@ -59,17 +68,28 @@ export function sculpture(build,smooth=false){
 export function makeLand(scene,craft){
   const palms=[];
   const details={ShoreStone:[],ReefStone:[],FingerCoral:[],CushionCoral:[]};
-  const g=new T.PlaneGeometry(340,340,235,235).rotateX(-Math.PI/2);
+  // Subdivide only rows and columns crossing the wreck so the reef wall follows the collision surface.
+  function axis(center){
+    const points=[];
+    for(let i=0;i<235;i++){
+      const a=-170+i*340/235,n=Math.abs(a-center)<18?5:1;
+      for(let j=0;j<n;j++)points.push(a+j*340/(235*n));
+    }
+    return [...points,170];
+  }
+  const xs=axis(world.x),zs=axis(world.z);
+  const g=new T.PlaneGeometry(340,340,xs.length-1,zs.length-1).rotateX(-Math.PI/2);
   const pos=g.attributes.position,colors=[];
   for(let i=0;i<pos.count;i++){
-    const x=pos.getX(i),z=pos.getZ(i),y=harborBed(x,z);pos.setY(i,y);
+    const x=xs[i%xs.length],z=zs[Math.floor(i/xs.length)],y=harborBed(x,z);pos.setXYZ(i,x,y,z);
     color.set(y>1.7?0x8fac62:y>.72?0xd5c98b:0xffdfaa);
     // Filter light on its path to the sand. Fish above the bed retain their colors.
     if(y<0){
-      const depth=-y;
+      const depth=Math.min(-y,4);
       color.r*=Math.exp(-2.15*depth);
       color.g*=Math.exp(-.42*depth);
       color.b*=Math.exp(-.20*depth);
+      if(y < -5)color.lerp(new T.Color(0x558e96),T.MathUtils.smoothstep(-y,5,17));
     }
     color.multiplyScalar(.96+.07*Math.sin(x*1.72+z*.85));colors.push(color.r,color.g,color.b);
   }
@@ -84,7 +104,18 @@ export function makeLand(scene,craft){
       vec2 q=p+vec2(sin(p.y*.71+t),cos(p.x*.64-t))*.9;
       float net=abs(sin(q.x+t*.22)+.83*sin(q.y-t*.27)+.48*cos(q.x+q.y));
       float line=1.-smoothstep(.02,.18,net);
-      diffuseColor.rgb*=1.+.23*line*smoothstep(.0,1.,-cayPoint.y);`);
+      diffuseColor.rgb*=1.+.23*line*smoothstep(.0,1.,-cayPoint.y);
+      if(cayPoint.y < -6.){
+        vec3 a=cayPoint;
+        float ridges=sin(a.x*3.+a.z*2.1+sin(a.y*2.6))+cos(a.z*3.2+a.y*4.3+sin(a.x*3.));
+        float pockets=smoothstep(-1.4,.7,ridges+.18*sin(23.*a.y+a.x));
+        float ripples=sin(18.*a.x+2.*sin(a.z*3.+a.x)+1.3*sin(4.*a.x+a.z*5.));
+        float wall=smoothstep(-21.95,-20.8,a.y);
+        vec3 rock=mix(vec3(.017,.067,.091),vec3(.06,.23,.205),pockets);
+        vec3 sand=vec3(.22,.39,.34)*(.94+.07*ripples+.04*ridges);
+        float caustic=pow(1.-min(1.,abs(sin(q.x*2.2+a.y+t)+cos(q.y*2.4-a.y-t*.8))),6.);
+        diffuseColor.rgb=mix(diffuseColor.rgb,mix(sand,rock,wall)*(.85+.28*caustic),smoothstep(6.,10.,-a.y));
+      }`);
   };
   const land=new T.Mesh(g,terrainMat);land.receiveShadow=true;scene.add(land);
   const harbor=sculpture(({box,oval,rod,triangle})=>{
@@ -193,6 +224,7 @@ export function makeLand(scene,craft){
     const cottage=assets.getObjectByName('IslandCottage');
     for(const [x,z,scale,angle] of cottages){
       const house=cottage.clone();house.name="CottageShell"+cottages.findIndex(h=>h[0]===x);house.material=house.material.clone();house.material.transparent=true;house.position.set(x,bed(x,z),z);
+      if(!world.classic)house.material.color.setHSL((world.phase*.16+x*.27)%1,.42,.87);
       house.rotation.y=angle;house.scale.setScalar(scale);scene.add(house);
     }
     const palm=assets.getObjectByName('CoconutPalm');

@@ -2,9 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Vector3} from 'three';
 import {groundAnimalCollisions} from '../lantern-cay/highland/ground-animal-collisions.js';
-import {registerTree,highlandBed,keep} from '../lantern-cay/highland/ground.js';
+import {registerTree,registerTrailObstacle,highlandBed,keep} from '../lantern-cay/highland/ground.js';
 
 const animal=(kind,x,y,z)=>({kind,model:{position:new Vector3(x,y,z)}});
+
+for(const kind of ['Zebra','Giraffe']){
+  test(kind+' must clear low trail obstacles and still avoid trunks in the air',()=>{
+    const x=kind==='Zebra'?108:114,z=5,y=highlandBed(x,z);
+    const mount={...animal(kind,x,y,z+3),safari:true};
+    const collision=groundAnimalCollisions([mount]);
+    registerTrailObstacle(x,y,z,2.65,.75,.68,.05);
+    assert.equal(collision.canMove(mount,x,y,z+1.6),true);
+    assert.equal(collision.canMove(mount,x,y,z),false);
+    mount.model.position.set(x,y+1.2,z+1.6);
+    assert.equal(collision.canMove(mount,x,y+1.2,z-1.6),true);
+    registerTree(x,z-4,.6,7);
+    assert.equal(collision.canMove(mount,x,y+1.2,z-4),false);
+  });
+}
 
 test('bear body stops short of trunks and cannot cross a castle wall',()=>{
   const x=110,z=-23,y=highlandBed(x,z);

@@ -1,3 +1,4 @@
+import {world} from './world-seed.js';
 import {raceTrail} from './race-trail.js';
 import {raceStatus} from './race-status.js';
 import {sailingShip} from './sailing.js';
@@ -9,6 +10,7 @@ import {sailor} from './explorer.js';
 import {bed} from './world.js';
 import {courses,rides,grid} from './regatta.js';
 
+import {setupInvites} from './invites.js';
 import {crewColors as colors,choices,appearanceKeys} from './crew-profile.js';
 import {sculpture} from './world.js';
 const el=id=>document.getElementById(id);
@@ -122,7 +124,7 @@ function profileForm(){
     if(data.trip&&data.trip.id!==lastTrip){lastTrip=data.trip.id;departure=data.trip;}
     if(data.trip)racer=null;
     if(departure){
-      const [gx,gz]=courses[departure.type][0],x=gx+(departure.lane-2.5)*(departure.type==='Land'?3.4:1.5),z=gz+12;
+      const [gx,gz]=courses[departure.type][0],x=gx+(departure.lane-2.5)*(departure.type==='Land'?3.8:1.5),z=gz+12;
       launchAt(departure.ride==='Boat'?[x,z]:grid(departure.lane));
       if(departure.ride!=='Boat'){
         pilot.startRaceOnFoot(x,departure.type==='Air'?55:Math.max(0,bed(x,z)),z);
@@ -150,8 +152,9 @@ function profileForm(){
     return {boat:[...boat.position.toArray(),boat.rotation.y],avatar:[...position.toArray(),pilot.player.rotation.y],
       sails:boat.userData.boatType===sailingShip?[boat.userData.sailing?.raised??0,boat.userData.sailing?.trim??.63]:undefined,
       species:activities.mount?.kind,
-      mountSpeed:activities.mount?.kind==='Wolf'?activities.mountSpeed:undefined,
-      mountAir:activities.mount?.kind==='Wolf'?activities.mountAir:undefined,
+      mountScale:activities.mount?.safari?activities.mount.model.scale.x:undefined,
+      mountSpeed:activities.mount?.safari||activities.mount?.kind==='Wolf'?activities.mountSpeed:undefined,
+      mountAir:activities.mount?.safari||activities.mount?.kind==='Wolf'?activities.mountAir:undefined,
       vehicle:activities.mode==='animal'?vehiclePose(activities.mount.model):activities.mode==='flight'?vehiclePose(highland.plane):activities.mode==='surf'?vehiclePose(highland.board):activities.mode==='glide'?vehiclePose(pilot.player):undefined,
       mode:activities.animalSequence?'walk':activities.mode||(pilot.aboard?'helm':pilot.diveDepth>.3?'dive':pilot.swimming?'swim':'walk'),
       moving:activities.animalSequence?activities.animalSequence.stage==='walk':activities.mode==='animal'?activities.rideMoving:pilot.walking};
@@ -164,7 +167,7 @@ function profileForm(){
     busy=true;
     try{
       const res=await fetch('/api/harbor',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({op,...session,activity:activity.value,type:type.value,ride:ride.value,profile:op==='join'?readProfile():undefined,state:state(),raceId:gridId}),signal:AbortSignal.timeout(4500)});
+        body:JSON.stringify({world:world.code,op,...session,activity:activity.value,type:type.value,ride:ride.value,profile:op==='join'?readProfile():undefined,state:state(),raceId:gridId}),signal:AbortSignal.timeout(4500)});
       if(res.status===401){reset();throw Error('Session ended. Join again.');}
       if(!res.headers.get('content-type')?.includes('application/json'))throw Error('Open the multiplayer Wi-Fi link to join.');
       const data=await res.json();if(!res.ok)throw Error(data.error||'Connection failed');
@@ -176,8 +179,9 @@ function profileForm(){
     finally{busy=false;if(queued){const cmd=queued;queued=null;request(cmd);}}
   }
   el('crew').onclick=()=>{el('lobby').hidden=!el('lobby').hidden;el('crew').setAttribute('aria-expanded',String(!el('lobby').hidden));el('map').hidden=true;};
+  setupInvites(el);
   for(const [id,op] of [['join-harbor','join'],['ready-race','ready'],['start-race','start'],['leave-harbor','leave']])el(id).onclick=()=>request(op);
-  window.addEventListener('pagehide',()=>{if(session)navigator.sendBeacon('/api/harbor',JSON.stringify({...session,op:'leave'}));});
+  window.addEventListener('pagehide',()=>{if(session)navigator.sendBeacon('/api/harbor',JSON.stringify({world:world.code,...session,op:'leave'}));});
   function raceHUD(now){
     const active=!!racer&&race.done===null&&racer.finish===null;
     const course=courses[race?.type];
@@ -226,7 +230,10 @@ function profileForm(){
           peer.ride.position.lerp(position.fromArray(s.vehicle),blend);
           peer.ride.rotation.set(s.vehicle[3],s.vehicle[4],s.vehicle[5],'YXZ');
           if(peer.eagleFeet)peer.eagleFeet.rotation.x=T.MathUtils.damp(peer.eagleFeet.rotation.x,s.moving?-1.24:0,8,dt);
-          if(s.species==='Wolf')animateWolf(peer.ride,s.mountSpeed??(s.moving?4:0),dt,s.mountAir??0);
+          if(peer.ride.userData.safariPose){
+            peer.ride.scale.setScalar(s.mountScale??1);
+            peer.ride.userData.safariPose(t,s.mountSpeed??0,true,dt,s.mountAir??0);
+          }else if(s.species==='Wolf')animateWolf(peer.ride,s.mountSpeed??(s.moving?4:0),dt,s.mountAir??0);
           else if(marineRides[s.species])animateMarineRide(peer.ride,s.species,t*(s.moving?6:2.3));
           else if(s.mode==='animal')peer.ride.levels[0].object.children.filter(c=>c.name.includes('Limb')).forEach((l,i)=>{
             if(s.species==='Eagle'){
@@ -252,6 +259,7 @@ function profileForm(){
         avatar.animate(t,dt,{helicopter:s.mode==='helicopter',stride:Number(s.moving),grip:s.mode==='animal'?.72:Number(s.mode==='helm'||s.mode==='flight'),swimming:s.mode==='swim'||s.mode==='dive',dive:Number(s.mode==='dive')});
         if(s.mode==='climb')avatar.climbPose(t*6);
         if(s.mode==='fishing')avatar.fishingPose(t,'wait');
+        if(s.species==='Zebra'||s.species==='Giraffe')avatar.safariPose();
         if(marineRides[s.species])avatar.marinePose();
         if(s.mode==='glide'){
           avatar.glidePose();

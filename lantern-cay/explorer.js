@@ -160,7 +160,7 @@ export function sailor(profile={},emitStroke){
   const fabric=new T.MeshStandardMaterial({color:cream}),bare=new T.MeshStandardMaterial({color:skin});
   const forearms=arms.map((_,i)=>{
     const sleeve=new T.Mesh(new T.CylinderGeometry(.087,.102,1,12),fabric);
-    const forearm=new T.Mesh(new T.CylinderGeometry(.057,.078,1,12),bare);
+    const forearm=new T.Mesh(new T.CylinderGeometry(.046,.073,1,24),bare);
     const palm=sculpture(({oval})=>{
       const side=i?1:-1;
       oval(skin,0,0,0,.056,.066,.047);
@@ -169,14 +169,23 @@ export function sailor(profile={},emitStroke){
     },true);
     const openHand=sculpture(({oval,rod})=>{
       const side=i?1:-1;
+      oval(skin,0,.002,0,.048,.054,.04);
       oval(skin,0,.036,0,.059,.079,.032);
       for(let j=0;j<4;j++){
-        const x=(j-1.5)*.026;
-        const length=[.075,.092,.087,.07][j];
-        rod([x,.082,0],[x*1.15,.082+length,-.012],.016,.012,skin);
-        oval(skin,x*1.15,.082+length,-.012,.012,.014,.012);
+        const x=side*(j-1.5)*.026;
+        const length=[.085,.092,.082,.064][j];
+        const joint=[x*1.09,.082+length*.53,-.004];
+        const tip=[x*1.19,.082+length,-.015];
+        oval(skin,x,.082,0,.016,.026,.021);
+        rod([x,.082,0],joint,.015,.013,skin,16);
+        oval(skin,...joint,.013,.014,.013);
+        rod(joint,tip,.013,.011,skin,16);
+        oval(skin,...tip,.011,.014,.011);
+        oval(new T.Color(skin).lerp(new T.Color(0xffdac8),.28),tip[0],tip[1]-.003,-.004,.007,.01,.002,-.25);
       }
-      rod([-side*.042,.03,0],[-side*.086,.088,-.008],.024,.015,skin);
+      oval(skin,-side*.04,.032,-.008,.029,.042,.024);
+      rod([-side*.042,.03,0],[-side*.086,.088,-.008],.024,.015,skin,16);
+      oval(skin,-side*.086,.088,-.008,.015,.018,.015);
     },true);
     driving.add(sleeve,forearm,palm,openHand);openHand.visible=false;
     return {sleeve,forearm,palm,openHand};
@@ -284,6 +293,15 @@ export function sailor(profile={},emitStroke){
       legs[i].userData.shin.rotation.x=.66-i*.25;
     }
   },
+  safariPose(){
+    body.rotation.x=.11;
+    for(let i=0;i<2;i++){
+      const side=i?1:-1;
+      arms[i].rotation.set(-.78,0,side*.14);
+      legs[i].rotation.set(-.56,0,side*1.18);
+      legs[i].userData.shin.rotation.set(.79,0,-side*.94);
+    }
+  },
   marinePose(){
     body.position.y-=.33;
     body.rotation.x=.61;
@@ -353,6 +371,7 @@ export function sailor(profile={},emitStroke){
     }  }};
 }
 
+import {below,depth,cellarBlocked} from './highland/cellar.js';
 import {castleFloor,highlandBlocked,trailObstacleTop} from './highland/ground.js';
 const roomNames=['Harbormaster’s cottage','Chartmaker’s cottage','Fisher’s cottage'];
 function makeRoom(index){
@@ -377,6 +396,14 @@ function makeRoom(index){
 function local(x,z,[hx,hz,s,a]){
   const dx=x-hx,dz=z-hz;
   return [(dx*Math.cos(a)-dz*Math.sin(a))/s,(dx*Math.sin(a)+dz*Math.cos(a))/s];
+}
+import {world} from './world-seed.js';
+function hitsWreck(u,v,h){
+  if(h<8&&Math.hypot(u,v+2)<.46)return true;
+  if(v< -6||v>5||h>(v>3?1:v>2?2:3))return false;
+  if(u>0&&v>.12&&v<.88&&h>.6)return false;
+  const edge=(1.45+.21*(h+.5))*Math.sin(Math.min(1,(v+6)/3)*Math.PI*.5);
+  return Math.abs(Math.abs(u)-edge)<.33;
 }
 function ground(x,z){
   const y=bed(x,z);
@@ -556,6 +583,7 @@ export function explorer(scene,boat,emitStroke){
     if(mode==='fishing')avatar.fishingPose(t,actionPose.pose,actionPose.progress);
     if(animalSequence?.stage==='feed')avatar.offerFood(animalSequence.mouth,animalSequence.progress);
     if(climbing)avatar.climbOntoAnimal(animalSequence.progress);
+    if(species==='Zebra'||species==='Giraffe')avatar.safariPose();
     if(['Turtle','Dolphin','Shark'].includes(species))avatar.marinePose();
   },get player(){return player;},get fishingTip(){return avatar.fishingTip;},get fishGrip(){return avatar.fishGrip;},dress(profile){
     const old=player;avatar=sailor(profile,emitStroke);player=avatar.root;
@@ -592,7 +620,14 @@ export function explorer(scene,boat,emitStroke){
         const p=player.position,pace=swimming?2.25:3.3+3.6*paceBlend;
         const previousX=p.x,previousZ=p.z,step=pace*dt/Math.max(1,Math.hypot(forward,left));
         const allowed=room<0?(x,z)=>{
+          if(below(p))return !cellarBlocked(x,z);
           if(!passable(x,z,p.y)||(diveDepth>.3&&onDeck(x,z)))return false;
+          if(p.y< -3){
+            // Leave the stern and the broken starboard plank open for divers.
+            const u=x-world.x,v=z-world.z,h=p.y+22;
+            if(hitsWreck(u,v,h))return false;
+            return true;
+          }
           if(ground(x,z)>=.14)return true;
           const dx=x-boat.position.x,dz=z-boat.position.z,a=boat.rotation.y;
           return Math.abs(dx*Math.cos(a)-dz*Math.sin(a))>1.4||Math.abs(dx*Math.sin(a)+dz*Math.cos(a))>2.95;
@@ -621,7 +656,7 @@ export function explorer(scene,boat,emitStroke){
       }
       if(!aboard&&room<0){
         const p=player.position,surface=wave(p.x,p.z,t),propTop=trailObstacleTop(p.x,p.z);
-        const floor=Math.max(ground(p.x,p.z),castleFloor(p.x,p.z,p.y),jump===0&&p.y>=propTop-.045?propTop:-Infinity);
+        const floor=below(p)?depth:Math.max(ground(p.x,p.z),castleFloor(p.x,p.z,p.y),jump===0&&p.y>=propTop-.045?propTop:-Infinity);
         swimming=!onDeck(p.x,p.z)&&surface-floor>(swimming?.57:.78);
         const floatHeight=surface-(walking?.70:.88);
         const maxDepth=Math.max(0,floatHeight-floor-.16);

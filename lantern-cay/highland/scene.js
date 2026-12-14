@@ -1,3 +1,5 @@
+import {makeSafari,safari} from './safari.js';
+import {world,hash,mountainY} from '../world-seed.js';
 import {groundAnimalCollisions} from './ground-animal-collisions.js';
 import {courses} from '../regatta.js';
 import * as T from 'three';
@@ -11,7 +13,8 @@ import landmarks from './assets/landmarks.glb?url';
 import vehicles from './assets/vehicles.glb?url';
 import flora from './assets/flora.glb?url';
 import fauna from './assets/fauna.glb?url';
-import {airfield,beach,fruitTree,gate,highlandBed,island,keep,registerTree,nearestTree,highlandBlocked,registerTrailObstacle} from './ground.js';
+import {decorateCastle} from './castle.js';
+import {airfield,beach,fruitTree,gate,hall,highlandBed,island,keep,registerTree,nearestTree,highlandBlocked,registerTrailObstacle} from './ground.js';
 
 const loader=new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath(DRACO_GLTF_CONFIG).setWorkerLimit(2));
 export function makeHighland(scene){
@@ -20,10 +23,11 @@ export function makeHighland(scene){
   plane.rotation.order='YXZ';plane.position.set(airfield.x,airfield.y+.09,airfield.z+14);
   board.position.set(beach.x,Math.max(.06,highlandBed(beach.x,beach.z)),beach.z);
   scene.add(plane,board,suit);
-  let seed=8217,door,started=false,ready=false,wolfCompanion,fruitInHand;
+  let seed=world.classic?8217:hash(world.code+'/forest'),door,started=false,ready=false,wolfCompanion,fruitInHand;
   const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   const critters=[],trees=[],eagles=[],nests=[],flowers=[],fruit=new Map(),nodes={};
   const collisions=groundAnimalCollisions(critters);
+  let updateSafari;
   function levels(source,name,distance){
     const lod=new T.LOD();
     lod.addLevel(source.getObjectByName(name).clone(),0);
@@ -47,11 +51,12 @@ export function makeHighland(scene){
     const patches=new Map();
     const fruitBranch=source.getObjectByName('BaobabFruit'),fruitPod=source.getObjectByName('BaobabPod');
     fruitInHand=fruitPod.clone();fruitInHand.visible=false;scene.add(fruitInHand);
-    for(let i=0;i<5200;i++){
+    for(let i=0;i<(world.theme==='W'?6500:5200);i++){
       const x=i===0?fruitTree.x:island.x-75+random()*150,z=i===0?fruitTree.z:island.z-60+random()*120,y=highlandBed(x,z);
       if(y<2.7||y>18||Math.abs(x-airfield.x-2)<13&&Math.abs(z-airfield.z)<28||Math.abs(x-keep.x)<16&&Math.abs(z-keep.z)<15)continue;
-      const forest=z<island.z+2&&x<island.x+10||x>island.x+28&&z>island.z+8;
-      const tree=forest&&i%3===0&&(i===0||Math.hypot(x-110,z+23)>3.1)&&!(x>120&&x<132&&z< -25&&z> -39)&&!onRaceTrail(x,z)&&!nearestTree(x,z,4.2),kind=tree?'Baobab':(i%3?'Grass':'Flowers');
+      const shift=world.classic?0:8*Math.sin(x*.12+world.phase);
+      const forest=i===0||z<island.z+2+shift&&x<island.x+10||x>island.x+28&&z>island.z+8-shift;
+      const tree=forest&&Math.hypot(x-safari.x,z-safari.z)>11&&i%3===0&&(i===0||Math.hypot(x-110,z+23)>3.1)&&!(x>120&&x<132&&z< -25&&z> -39)&&!onRaceTrail(x,z)&&!nearestTree(x,z,4.2),kind=tree?'Baobab':(i%3?'Grass':'Flowers');
       const cx=Math.floor(x/24)*24+12,cz=Math.floor(z/24)*24+12,key=[cx,cz,kind].join('/');
       if(!patches.has(key))patches.set(key,{cx,cz,kind,matrices:[]});
       temp.position.set(x-cx,y-.02,z-cz);temp.rotation.y=random()*6.28;temp.scale.setScalar(.68+random()*.76);temp.updateMatrix();
@@ -92,7 +97,13 @@ export function makeHighland(scene){
   function populate(source){
     const coat=coatMaterial(source.getObjectByName('WolfBody').material);
     for(const kind of ['Deer','Wolf','Bear']){
-      source.getObjectByName(kind).traverse(part=>{if(part.isMesh)part.material=coat;});
+      const fur=world.classic?coat:coatMaterial(source.getObjectByName('WolfBody').material);
+      if(!world.classic){
+        const colors=world.theme==='F'?[0xdcecff,0xcbd9ed,0xf0eaff]:[0xe7c7a7,0xffddbe,0xe0dbe5,0xffb988];
+        fur.color.setHex(colors[hash(world.code+kind)%colors.length]);
+        if(world.theme==='F')fur.color.multiplyScalar(1.6);
+      }
+      source.getObjectByName(kind).traverse(part=>{if(part.isMesh)part.material=fur;});
     }
     for(const kind of ['Deer','Wolf','Bear','Eagle'])animalTypes.set(kind,levels(source,kind,kind==='Eagle'?58:37));
     for(const nest of nests){
@@ -102,8 +113,8 @@ export function makeHighland(scene){
       const feet=model.getObjectByName('EagleFeet');
       eagles.push({model,limbs,feet,kind:'Eagle',bird:true,nest,phase:0,returning:0,grounded:true});
     }
-    for(let i=0;i<36;i++){
-      const kind=['Deer','Wolf','Bear','Gull'][i%4],bird=kind==='Gull';
+    for(let i=0;i<world.animals;i++){
+      const kind=['Deer','Wolf','Bear','Gull'][world.classic||i<6?i%4:Math.floor(random()*4)],bird=kind==='Gull';
       const home=trees[Math.floor(random()*trees.length)];
       if(!home)continue;
       const model=levels(source,kind,37);
@@ -196,6 +207,7 @@ export function makeHighland(scene){
         float fine=sin(18.*p.x+11.*p.z)*sin(13.*p.z+4.4*p.x);
         float vein=abs(sin(5.2*p.y+.62*p.x-.84*p.z+.42*broad));
         float rock=smoothstep(12.,20.,p.y)*(1.-smoothstep(29.,39.,p.y));
+        ${world.theme==='F'?'diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.89,1.),smoothstep(16.,24.,p.y));':''}
         diffuseColor.rgb*=1.+closeDetail*(.037*broad+.017*fine-.09*rock*(1.-smoothstep(.10,.26,vein)));
       `);
     };
@@ -207,13 +219,28 @@ export function makeHighland(scene){
       lod.position.set(island.x+x,y,island.z+z);
       for(const step of [1,2,4]){
         const tile=tiles.getObjectByName('Tile_'+i+'_'+j+'_'+step);
+        if(!world.classic){
+          const g=tile.geometry,p=g.attributes.position;
+          for(let k=0;k<p.count;k++)p.setY(k,mountainY(p.getX(k),p.getZ(k),p.getY(k),world));
+          g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere();
+        }
         tile.material=groundMaterial;tile.position.set(-x,-y,-z);lod.addLevel(tile,step===1?0:step===2?45:115);
       }
       scene.add(lod);
     }
     const [buildings,rides,plants,animals]=await Promise.all([landmarks,vehicles,flora,fauna].map(url=>loader.loadAsync(url)));
-    put(buildings.scene,'Castle',keep.x,keep.y,keep.z);
-    door=scene.getObjectByName('CourtGate');
+    const castle=put(buildings.scene,'Castle',keep.x,keep.y,keep.z);
+    if(!world.classic)castle.traverse(part=>{
+      if(!part.isMesh||!part.geometry.attributes.color)return;
+      const colors=part.geometry.attributes.color;
+      const heraldry=new T.Color(world.palette[1]);
+      for(let i=0;i<colors.count;i++){
+        if(colors.getX(i)>2.6*colors.getY(i)&&colors.getX(i)>.22)
+          colors.setXYZ(i,heraldry.r,heraldry.g,heraldry.b);
+      }
+      colors.needsUpdate=true;
+    });
+    door=decorateCastle(castle.levels[0].object);
     put(buildings.scene,'Airfield',airfield.x,airfield.y,airfield.z);
     const iceSites=[[159,-28,.9,.34],[163,-26,1,.44],[166,-24,.86,.61],[170,-22,.77,.59],[173,-20,.68,.79],[177,-18,.62,.90]];
     let ice;
@@ -231,15 +258,16 @@ export function makeHighland(scene){
     plane.add(levels(rides.scene,'BushPlane',48));board.add(levels(rides.scene,'Surfboard',23));
     suit.add(rides.scene.getObjectByName('Wingsuit'));
     for(const n of ['Propeller','LeftAileron','RightAileron','Rudder','Elevator'])nodes[n]=plane.getObjectByName(n);
-    grow(plants.scene);placeTrailObstacles(plants.scene);populate(animals.scene);growForage(plants.scene);ready=true;
+    grow(plants.scene);placeTrailObstacles(plants.scene);populate(animals.scene);growForage(plants.scene);
+    updateSafari=makeSafari(scene,critters,collisions);ready=true;
   }
   function nearbyMount(p,canCatchWolf=false){
     if(wolfCompanion&&!wolfCompanion.mounted&&p.distanceTo(wolfCompanion.model.position)<1.85)return wolfCompanion;
     let nearest=null,best=2.38;
     for(const a of critters){
-      if(a.bird||a.mounted||a.called||a.kind==='Deer'&&!a.fed||a.kind==='Wolf'&&!canCatchWolf)continue;
+      if(a.bird||a.mounted||a.mounting||a.called||a.kind==='Deer'&&!a.fed||a.kind==='Wolf'&&!canCatchWolf)continue;
       const d=p.distanceTo(a.model.position);
-      if(d<best&&(a.kind==='Bear'&&a.fed||d<1.68)){nearest=a;best=d;}
+      if(d<best&&(a.safari||a.kind==='Bear'&&a.fed||d<1.68)){nearest=a;best=d;}
     }
     return nearest;
   }
@@ -364,6 +392,7 @@ export function makeHighland(scene){
   }
   function releaseEagle(a){a.mounted=false;a.returning=5;a.model.visible=false;}
   function animateAnimal(a,speed,dt,air=0){
+    if(a.safari)return a.pose(a.phase,speed,true,dt,air);
     if(a.kind==='Wolf')return animateWolf(a.model,speed,dt,air);
     a.phase+=dt*(speed*2.4+.6);
     if(a.feet)a.feet.rotation.x=T.MathUtils.damp(a.feet.rotation.x,a.grounded?0:-1.24,8,dt);
@@ -384,7 +413,7 @@ export function makeHighland(scene){
     fruitAt,pickFruit,drawFruit,bearForOffer,offerFruit,canFeedBear,feedBear,
     bearApproaching:()=>critters.some(a=>a.kind==='Bear'&&a.called>0),
     bearFollowing:()=>critters.some(a=>a.kind==='Bear'&&a.fed>0&&!a.mounted),
-    nearbyEagle,releaseEagle,animateAnimal,animalModel:kind=>animalTypes.get(kind)?.clone(),get ready(){return ready;},update(p,dt){
+    nearbyEagle,releaseEagle,animateAnimal,animalModel:kind=>kind==='Zebra'||kind==='Giraffe'?updateSafari?.remote(kind):animalTypes.get(kind)?.clone(),get ready(){return ready;},update(p,dt){
     if(!started&&Math.hypot(p.x-island.x,p.z-island.z)<230){started=true;load().catch(console.error);}
     for(const m of mushrooms){
       if(!m.regrow)continue;
@@ -398,7 +427,10 @@ export function makeHighland(scene){
         if(plant.regrow===0)plant.plant.visible=true;
       }
     }
-    if(door)door.rotation.y=T.MathUtils.damp(door.rotation.y,gate.open?-1.55:0,5,dt);
+    if(door){
+      for(const entry of [gate,hall])entry.angle=T.MathUtils.damp(entry.angle,entry.open?1.56:0,5,dt);
+      door(gate.angle,hall.angle);
+    }
     for(const a of eagles){
       if(a.mounted)continue;
       if(a.returning>0){
@@ -409,8 +441,9 @@ export function makeHighland(scene){
       }
       animateAnimal(a,0,dt);
     }
+    updateSafari?.(p,dt);
     for(const a of critters){
-      if(a.mounted)continue;
+      if(a.safari||a.mounted)continue;
       const pos=a.model.position,range=Math.hypot(p.x-pos.x,p.z-pos.z);
       a.model.visible=range<88;
       if(a.mounting){animateAnimal(a,0,dt);continue;}

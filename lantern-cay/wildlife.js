@@ -5,6 +5,7 @@ import {DRACOLoader,DRACO_GLTF_CONFIG} from 'three/addons/loaders/DRACOLoader.js
 import oceanRides from './highland/assets/marine-rides.glb?url';
 import {wave} from './ocean.js';
 import marineAsset from './marine-life.glb?url';
+import {world,stream} from './world-seed.js';
 import * as T from 'three';
 import {sculpture,bed,rand} from './world.js';
 export const marineRides={
@@ -48,9 +49,10 @@ export function makeWildlife(scene){
   const mobile=matchMedia('(pointer:coarse)').matches;
   const n=mobile?48:75;const school=new T.InstancedMesh(fish.geometry,fish.material,n);
   scene.add(school);school.frustumCulled=false;school.instanceMatrix.setUsage(T.DynamicDrawUsage);
-  const spots=[[2,2],[6,-6],[-1,-10]];
+  const variety=stream(world.code,'marine');
+  const spots=world.classic?[[2,2],[6,-6],[-1,-10]]:[[2,2],[4+variety()*6,-3-variety()*6],[1+variety()*4,-9-variety()*6]];
   const fishes=Array.from({length:n},(_,i)=>{
-    school.setColorAt(i,new T.Color([0xffb842,0x52c9ba,0xfa8970][i%3]));
+    school.setColorAt(i,new T.Color((world.classic?[0xffb842,0x52c9ba,0xfa8970]:world.palette)[i%3]));
     return {x:(rand()-.5)*5.3,z:(rand()-.5)*4.8,h:rand()*.54,s:.6+rand()*.53,p:rand()*6.28};
   });
   const groups=spots.map(()=>({response:makeSchoolResponse(),center:new T.Vector3(),members:[]}));
@@ -96,6 +98,17 @@ export function makeWildlife(scene){
     const fishMaterial=new T.MeshStandardMaterial({vertexColors:true,roughness:.51});
     fishMaterial.onBeforeCompile=shader=>{
       shader.uniforms.fishTime=swimClock;
+      shader.vertexShader='varying vec3 scalePoint;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nscalePoint=position;');
+      shader.fragmentShader='varying vec3 scalePoint;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+        #include <color_fragment>
+        vec3 p=scalePoint;
+        float body=smoothstep(-.26,-.18,p.z)*(1.-smoothstep(.29,.42,p.z));
+        float band=smoothstep(.61,.88,cos(p.z*33.+sin(12.*p.y)))*body;
+        float scaleLine=sin(p.z*133.+1.6*sin(90.*p.y))*cos(76.*p.y);
+        diffuseColor.rgb*=1.-.42*band+.07*scaleLine*body;
+        diffuseColor.rgb+=vec3(.4,.46,.5)*body*smoothstep(.94,1.,cos(p.z*33.+sin(12.*p.y)-.78));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.8,.55),.44*body*smoothstep(.034,.18,-p.y));
+      `);
       shader.vertexShader='uniform float fishTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
         float beat=fishTime*9.1+dot(instanceMatrix[3].xz,vec2(.75,1.24));
@@ -126,6 +139,10 @@ export function makeWildlife(scene){
     ['Shark',14,-24,6.6,4.8,.09],
     ['Shark',32,-24,6.3,5.1,3.4],
   ];
+  if(!world.classic){
+    for(const route of patrols){route[1]+=variety()*4-2;route[2]+=variety()*4-2;route[5]=variety()*6.28;}
+    patrols.push([variety()<.5?'Dolphin':'Shark',world.x,world.z,6,6,0]);
+  }
   new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath(DRACO_GLTF_CONFIG).setWorkerLimit(1))
     .loadAsync(oceanRides).then(({scene:models})=>{
       for(const kind of ['Dolphin','Shark'])marineTemplates.set(kind,models.getObjectByName(kind));
@@ -235,7 +252,7 @@ export function makeWildlife(scene){
   }
   const turtles=animals.filter(animal=>animal.kind==='turtle');
   for(const turtle of turtles)turtle.ride={kind:'Turtle',animal:turtle,get model(){return turtle.m;}};
-  return Object.assign(update,{
+  return Object.assign(update,{school,
     raceMount:kind=>animals.find(a=>a.ride?.kind===kind)?.ride,
     nearbyMarineRide(p){
       let nearest=null,best=Infinity;

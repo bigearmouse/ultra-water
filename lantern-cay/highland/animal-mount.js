@@ -29,7 +29,7 @@ export function startAnimalMount(player,animal,feed,seatHeight,{feedOnly=false}=
   });
   if(side===undefined)return null;
   const edge=feedOnly?null:approach(side,1,new Vector3()),mouth=new Vector3();
-  const nose=model.levels[0].object;
+  const nose=feed?model.levels[0].object:null;
   const initialPitch=model.rotation.x;
   let elapsed=0,stage=feed?'feed':'walk',fed=false,climbFacing=player.rotation.y;
   animal.mounting=true;

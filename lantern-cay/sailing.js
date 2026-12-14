@@ -1,6 +1,7 @@
 const clamp=(x,min,max)=>Math.max(min,Math.min(max,x));
 export const sailingShip=5;
-export const windFrom=1.78;
+import {world} from './world-seed.js';
+export const windFrom=world.wind;
 export function windAngle(heading){
   return Math.atan2(Math.sin(windFrom-heading),Math.cos(windFrom-heading));
 }

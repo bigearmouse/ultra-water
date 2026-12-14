@@ -48,6 +48,12 @@ function serve(req,res){
   });
 }
 function listen(port,host){http.createServer({requestTimeout:15000,headersTimeout:10000},serve).listen(port,host,()=>console.log('Harbor listening on',host,port));}
-listen(5199,'127.0.0.1');
-if(process.argv[2])listen(5198,process.argv[2]);
+if(process.env.PORT){
+  const port=Number(process.env.PORT);
+  if(!Number.isInteger(port)||port<1||port>65535)throw new Error('PORT must be between 1 and 65535');
+  listen(port,'0.0.0.0');
+}else{
+  listen(5199,'127.0.0.1');
+  if(process.argv[2])listen(5198,process.argv[2]);
+}
 

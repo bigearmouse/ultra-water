@@ -1,3 +1,4 @@
+import {safari} from './highland/safari.js';
 import {makeHighland} from './highland/scene.js';
 import {islandActivities} from './highland/activities.js';
 import {beachFishing,fishingSpot} from './highland/fishing.js';
@@ -9,6 +10,11 @@ import {multiplayer} from './multiplayer.js';
 import {makeThumbstick} from './thumbstick.js';
 import {explorer} from './explorer.js';
 import {gameMenu} from './menu.js';
+import {precipitation} from './weather.js';
+import {below,cellarStatus} from './highland/cellar.js';
+import {makeCellar} from './highland/cellar-art.js';
+import {world} from './world-seed.js';
+import {deepReef} from './deep-reef.js';
 import {soundscape} from './sound.js';
 import * as T from 'three';
 import {modelLoader as loader} from './model-loader.js';
@@ -33,11 +39,14 @@ const sun=new T.DirectionalLight(0xffe2b3,2.65);
 sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
 Object.assign(sun.shadow.camera,{left:-64,right:64,top:64,bottom:-64,near:1,far:185});sun.shadow.bias=-.0003;sun.shadow.normalBias=.06;
 scene.add(ambient,sun,sun.target);
+const weather=precipitation(scene);
 const craft=loader.loadAsync(harborCraft).then(({scene:assets})=>{
   assets.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
   return assets;
 });
 const groundClock=makeLand(scene,craft),ocean=makeOcean(scene),wildlife=makeWildlife(scene);
+const deep=deepReef(scene,wildlife),deepBlue=new T.Color(0x085281);
+let tracking=false;
 function applyPowerMode(){
   renderer.setPixelRatio(Math.min(devicePixelRatio,saving?1:touchDevice?1.35:1.75));
   renderer.shadowMap.enabled=!saving;
@@ -54,6 +63,7 @@ const helm=steeringWheel();boat.add(boatFittings(),helm.wheel);
 const effects=swimEffects(scene);
 const fishing=beachFishing(scene,effects.stroke),fishingTip=new T.Vector3(),fishGrip=new T.Vector3();
 const highland=makeHighland(scene),activities=islandActivities(highland,wildlife,effects.splash,fishing);
+const cellarView=makeCellar(scene);
 const pilot=explorer(scene,boat,effects.stroke),audio=soundscape(el('sound'));
 // Retain the original mast, stack and fenders around the new lofted hull.
 let flutter,steering=0;
@@ -82,7 +92,7 @@ const views=['Deck view','First person','Chart view','Dive view'];
 const times=[{name:'Daylight',sun:[-32,62,-59],sky:0xb5dfeb,light:0xffe8c6,power:2.65,fill:1.85,water:1},
   {name:'Golden hour',sun:[-62,22,14],sky:0xfac9a4,light:0xffb472,power:2.2,fill:1.38,water:.83},
   {name:'Nightfall',sun:[12,28,-55],sky:0x334967,light:0xa1bcf3,power:1.15,fill:.84,water:.46}];
-let view=0,day=0,leg=0,speed=0,heading=.03,time=0,last=performance.now(),lastHUD=-1;
+let view=0,day=world.day,leg=0,speed=0,heading=.03,time=0,last=performance.now(),lastHUD=-1;
 const key=new Set(),aim=new T.Vector3(),eye=new T.Vector3(),lightDir=new T.Vector3();
 if(new URLSearchParams(location.search).get('start')==='highland')pilot.player.position.set(airfield.x+2.5,airfield.y+.1,airfield.z+16.4);
 if(new URLSearchParams(location.search).get('start')==='summit'){
@@ -90,6 +100,7 @@ if(new URLSearchParams(location.search).get('start')==='summit'){
   pilot.player.position.set(x,highlandBed(x,z),z);
   pilot.player.rotation.y=Math.PI*.5;
 }
+if(new URLSearchParams(location.search).get('start')==='safari')pilot.player.position.set(safari.x,highlandBed(safari.x,15),15);
 if(new URLSearchParams(location.search).get('start')==='trail')pilot.player.position.set(111.2,highlandBed(111.2,-23),-23);
 if(new URLSearchParams(location.search).get('start')==='fruit'){
   const x=fruitTree.x+1.83,z=fruitTree.z;
@@ -98,6 +109,10 @@ if(new URLSearchParams(location.search).get('start')==='fruit'){
 if(new URLSearchParams(location.search).get('start')==='castle')pilot.player.position.set(keep.x,keep.y,keep.z+12.8);
 if(new URLSearchParams(location.search).get('start')==='beach')pilot.player.position.set(beach.x+2,highlandBed(beach.x+2,beach.z),beach.z);
 if(new URLSearchParams(location.search).get('start')==='fishing')pilot.player.position.set(fishingSpot.x,highlandBed(fishingSpot.x,fishingSpot.z),fishingSpot.z);
+if(new URLSearchParams(location.search).get('start')==='starfall'){
+  pilot.player.position.set(world.x,-.76,world.z+7);
+  tracking=true;
+}
 if(new URLSearchParams(location.search).get('start')==='reef')pilot.player.position.set(7,-.65,-2.7);
 if(new URLSearchParams(location.search).get('start')==='dolphin')pilot.player.position.set(27,-.80,-12.5);
 if(new URLSearchParams(location.search).get('start')==='shark')pilot.player.position.set(20,-1.04,-23.5);
@@ -106,7 +121,7 @@ const harbor=multiplayer(scene,pilot,boat,boatModel,([x,z])=>{
   activities.reset();pilot.embark();key.clear();stick.reset();yaw=0;
 },effects.stroke,highland,activities,wildlife);
 function setTime(){
-  const p=times[day];sun.position.set(...p.sun);sun.color.setHex(p.light);sun.intensity=p.power;ambient.intensity=p.fill;
+  const p=times[day];sun.position.set(...p.sun);sun.color.setHex(p.light);sun.intensity=p.power*(world.weather==='Showers'?.7:1);ambient.intensity=p.fill;
   lightDir.copy(sun.position).normalize();el('light').querySelector('span').textContent=p.name;
 }
 setTime();
@@ -147,6 +162,7 @@ for(const event of ['pointerup','pointercancel','lostpointercapture']){
 }
 window.addEventListener('blur',()=>{drag=null;});function interact(){
   if(harbor.racing)return;
+  if(pilot.swimming&&deep.collect(pilot.player.position,time)){updateHUD();return;}
   if(!pilot.aboard&&!pilot.transferLabel&&!pilot.indoors&&(activities.mode||activities.label(pilot.player.position))){
     if(activities.interact(pilot.player,time)){
       key.clear();stick.reset();
@@ -197,6 +213,10 @@ function sailable(x,z,angle){
   return true;
 }
 const plot=el('plot'),ctx=plot.getContext('2d');
+el('hunt').onclick=()=>{
+  tracking=!tracking;
+  el('chart').click();updateHUD();
+};
 function drawChart(){
   const W=plot.width,H=plot.height,scale=harbor.course?Math.min(W/405,H/270):.92,X=x=>harbor.course?(x+155)*scale:W*.21+x*scale,Y=z=>harbor.course?H*.5+z*scale:H*.55+z*scale;
   ctx.fillStyle='#c1dfcf';ctx.fillRect(0,0,W,H);ctx.strokeStyle='#9dc6b8';ctx.lineWidth=.65;
@@ -215,6 +235,16 @@ function drawChart(){
   }else{
   ctx.setLineDash([3,3]);ctx.strokeStyle='#a66545';ctx.beginPath();route.forEach(([,x,z],i)=>i?ctx.lineTo(X(x),Y(z)):ctx.moveTo(X(x),Y(z)));ctx.stroke();ctx.setLineDash([]);
   route.forEach(([,x,z],i)=>{ctx.fillStyle=i===leg?'#cc5439':'#446b63';ctx.beginPath();ctx.arc(X(x),Y(z),3,0,7);ctx.fill();});
+  }
+  if(!harbor.course){
+    ctx.fillStyle='#875124';ctx.beginPath();ctx.arc(X(safari.x),Y(safari.z),3,0,7);ctx.fill();
+    ctx.fillText('Safari',X(safari.x)-27,Y(safari.z)+13);
+  }
+  el('hunt').hidden=!!harbor.course;
+  el('hunt').textContent=(tracking?'Stop tracking':'Track Starfall wreck')+' · '+deep.count+'/5';
+  if(!harbor.course){
+    ctx.fillStyle='#074a65';ctx.beginPath();ctx.arc(X(world.x+2),Y(world.z+3),5,0,7);ctx.fill();
+    ctx.fillText('Starfall',X(world.x+2)-19,Y(world.z+3)-8);
   }
   ctx.save();ctx.translate(X(boat.position.x),Y(boat.position.z));ctx.rotate(-heading);ctx.fillStyle='#123f4a';ctx.beginPath();ctx.moveTo(0,-7);ctx.lineTo(4.2,5);ctx.lineTo(0,3);ctx.lineTo(-4.2,5);ctx.closePath();ctx.fill();ctx.restore();
   if(!pilot.aboard&&!pilot.indoors){ctx.beginPath();ctx.arc(X(pilot.player.position.x),Y(pilot.player.position.z),3,0,7);ctx.fillStyle='#ba4b32';ctx.fill();}
@@ -260,15 +290,16 @@ function updateHUD(){
   document.querySelector('.progress').hidden=!sailing;
   for(const b of document.querySelectorAll('[data-key="KeyF"],[data-key="Space"]'))b.hidden=!pilot.swimming;
   const eagle=activities.mount?.kind==='Eagle',wolf=activities.mount?.kind==='Wolf',dolphin=activities.mount?.kind==='Dolphin',marine=marineRides[activities.mount?.kind];
+  const safariRide=!!activities.mount?.safari;
   const flight=activities.mode==='flight',climb=activities.mode==='climb',glide=activities.mode==='glide',animal=activities.mode==='animal',ride=Boolean(activities.mode);
   const fishingNow=activities.mode==='fishing';
   el('flight-pad').hidden=!flight;
   for(const b of document.querySelectorAll('[data-flight]'))b.hidden=!flight;
   const jumpButton=document.querySelector('[data-key="Space"]');
-  jumpButton.hidden=ride&&!wolf&&!marine||sailing||pilot.indoors;
+  jumpButton.hidden=ride&&!wolf&&!safariRide&&!marine||sailing||pilot.indoors;
   jumpButton.textContent=dolphin?'Rise / Jump':pilot.swimming||marine?'Rise':'Jump';
   document.querySelector('[data-key="KeyF"]:not([data-flight])').hidden=!pilot.swimming&&!marine;
-  document.querySelector('[data-key="ShiftLeft"]').hidden=ride&&!wolf||sailing||pilot.swimming||pilot.indoors;
+  document.querySelector('[data-key="ShiftLeft"]').hidden=ride&&!wolf&&!safariRide||sailing||pilot.swimming||pilot.indoors;
   const helicopter=activities.mode==='helicopter';
   canvas.classList.toggle('mushroom-flight',helicopter);
   const lower=document.querySelector('[data-key="KeyF"]:not([data-flight])');
@@ -300,14 +331,18 @@ function updateHUD(){
   }else if(ride){
     el('leg').textContent=flight?'Highland Air':climb?'Tree climbing':glide?'Wingsuit':animal?(eagle?'Eagle flight':marine?'Reef ride':'Animal riding'):'West Beach';
     el('destination').textContent=activities.status;
-    el('keys').textContent=flight?'Z/X throttle up/down · W/S pitch up/down · A/D bank · Q/F yaw · E exit when stopped':climb?'W climb · S descend · E '+action.toLowerCase():glide?'A/D steer · W flatten glide · S dive':animal?(eagle?'Hold W to take off and climb · Release W to glide forward · A/D steer · S descend':marine?'W/S pace · A/D steer · F dive · '+(dolphin?'Space rise or jump at surface':'Space rise')+' · E dismount':'W/S pace · A/D steer'+(wolf?' · Shift sprint · Space jump':'')+' · E dismount'):'W/S shift weight · A/D carve · E step off';
-    if(!action)el('act').textContent=glide?'Gliding':wolf||activities.dolphinJumping?'Jumping':eagle?'Descend to land':'Land and stop to exit';
+    el('keys').textContent=flight?'Z/X throttle up/down · W/S pitch up/down · A/D bank · Q/F yaw · E exit when stopped':climb?'W climb · S descend · E '+action.toLowerCase():glide?'A/D steer · W flatten glide · S dive':animal?(eagle?'Hold W to take off and climb · Release W to glide forward · A/D steer · S descend':marine?'W/S pace · A/D steer · F dive · '+(dolphin?'Space rise or jump at surface':'Space rise')+' · E dismount':'W/S pace · A/D steer'+(wolf||safariRide?' · Shift sprint · Space jump':'')+' · E dismount'):'W/S shift weight · A/D carve · E step off';
+    if(!action)el('act').textContent=glide?'Gliding':wolf||safariRide||activities.dolphinJumping?'Jumping':eagle?'Descend to land':'Land and stop to exit';
   }else if(!sailing&&!pilot.swimming&&!pilot.indoors){
     el('keys').textContent+=' · Shift sprint · Space jump';
     const pos=pilot.player.position;
     if(pos.x>50)el('destination').textContent=pos.y>30?'Glacier summit':Math.hypot(pos.x-keep.x,pos.z-keep.z)<16?'Highland Castle':Math.abs(pos.x-airfield.x)<12?'Coastal Airfield':'Highland Isle';
   }
   if(!ride&&!sailing&&!pilot.swimming&&!pilot.indoors){
+    if(Math.hypot(pilot.player.position.x-safari.x,pilot.player.position.z-safari.z)<14){
+      el('leg').textContent='Safari Meadow';
+      el('destination').textContent=action?.startsWith('Catch ')?action:touchDevice?'Run close · Tap Catch':'Sprint close · E to catch';
+    }
     if(highland.deerApproaching())el('destination').textContent='Deer approaching';
     if(highland.wolfFollowing)el('destination').textContent='Wolf following';
     if(highland.bearApproaching())el('destination').textContent='Bear approaching';
@@ -315,9 +350,35 @@ function updateHUD(){
     if(activities.fishingNotice)el('destination').textContent=activities.fishingNotice;
     if(activities.flowers)el('destination').textContent+=' · '+activities.flowers+(activities.flowers===1?' flower':' flowers');
     if(activities.fish)el('destination').textContent+=' · '+activities.fish+' fish';
+    if(below(pilot.player.position)){
+      el('destination').textContent=cellarStatus(pilot.player.position);
+      el('keys').textContent='Explore the side rooms · Look for gold markings · C camera';
+    }
   }
   if(activities.fruit&&(climb||!ride&&!sailing&&!pilot.swimming&&!pilot.indoors)){
     el('destination').textContent+=' · '+activities.fruit+' fruit';
+  }
+  const here=sailing?boat.position:pilot.player.position;
+  if(!harbor.racing&&!ride&&!pilot.transferLabel&&!pilot.indoors&&(tracking||deep.dist(here)<14)){
+    const dive=pilot.swimming&&deep.dist(here)<17;
+    const target=dive?deep.nearest(here)?.pos:deep.buoy.position;
+    const dx=(target?.x??0)-here.x,dz=(target?.z??0)-here.z;
+    const angle=Math.atan2(dx,-dz)+(sailing?heading:view===1?-yaw:0);
+    const arrow=directions[(8-Math.round(angle*4/Math.PI))%8];
+    const range=Math.round(Math.hypot(dx,dz));
+    const depth=Math.max(0,Math.round(-here.y));
+    el('leg').textContent='Starfall · '+deep.count+'/5'+(dive?' · '+depth+' m deep':'');
+    const chest=dive&&deep.nearby(here);
+    const back=boat.position.clone().sub(here);
+    const bearing=Math.atan2(back.x,-back.z)-(view===1?yaw:0);
+    const returnHint=depth>2?'All found · Rise to surface':'Boat · '+Math.round(Math.hypot(back.x,back.z))+' m '+directions[(8-Math.round(bearing*4/Math.PI))%8];
+    const hint=!target?returnHint:chest?'Treasure chest':dive?
+      (range>2?'Gold · '+range+' m '+arrow+' · ':'')+(here.y>target.y+1?'Dive '+Math.ceil(here.y-target.y)+' m':'Search below'):
+      range>5?'Dive buoy · '+range+' m '+arrow:sailing?'Stop & go swimming':'Swim to the buoy';
+    el('destination').textContent=deep.message(time)||hint;
+    if(chest){el('act').disabled=false;el('act').textContent='Open chest (E)';}
+    else if(dive&&el('act').disabled)el('act').textContent=depth>2?'Exploring reef':'Hold Dive';
+    document.querySelector('.progress').hidden=true;
   }
   if(!el('map').hidden)drawChart();
 }
@@ -365,7 +426,14 @@ function frame(now){
     pilot.ridePose(time,dt,activities.mode,activities.phase,activities.atPerch,activities.mount?.kind,
       activities.animalSequence??activities.harvest??fishing);
   }else pilot.update(forward*c+left*s,left*c-forward*s,harbor.waiting?0:dt,time,vertical,sprint,key.has('Space'));
-  if(atSurface&&pilot.diveDepth>0&&vertical>0&&view===0)changeView();
+  if(atSurface&&pilot.diveDepth>0&&vertical>0&&view===0){
+    changeView();
+    const pos=pilot.player.position;
+    if(deep.dist(pos)<16){
+      yaw=Math.atan2(world.x-pos.x,pos.z-world.z);
+      pitch=-.43;
+    }
+  }
   if(walkingView&&!pilot.transferLabel&&!activities.mode)pilot.player.rotation.y=Math.PI-yaw;
   const canDrive=pilot.aboard&&!harbor.waiting;
   steering=canDrive?T.MathUtils.damp(steering,left,left?12:16,dt):0;
@@ -401,7 +469,9 @@ function frame(now){
   const sideX=Math.cos(heading),sideZ=-Math.sin(heading);
   const first=view===1;
   pilot.eyeView(first);
-  const fov=first?88:49;
+  const underground=!pilot.aboard&&below(pilot.player.position);
+  cellarView(underground,first,dt,time,pilot.player.position);
+  const fov=first?88:underground?79:49;
   if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
   const cruise=T.MathUtils.smoothstep(Math.abs(speed),0,9);
   const back=view===0?12+4*cruise:view===2?3:4, offset=view===0?3.6+cruise:view===2?0:2.4;
@@ -413,8 +483,16 @@ function frame(now){
   if(!pilot.aboard){
     const target=pilot.player.position;
     if(pilot.indoors){eye.set(target.x+1.1,target.y+6.4,target.z+2.3);aim.copy(target);aim.y+=.45;}
-    else{eye.set(target.x,target.y+4.4,target.z+6.2);eye.y=Math.max(eye.y,bed(eye.x,eye.z)+1.7);aim.copy(target);aim.y+=.88;}
+    else{
+      const meadow=1-T.MathUtils.smoothstep(Math.hypot(target.x-safari.x,target.z-safari.z),10,19);
+      eye.set(target.x,target.y+4.4-1.52*meadow,target.z+6.2+1.45*meadow);
+      eye.y=Math.max(eye.y,bed(eye.x,eye.z)+1.7);aim.copy(target);aim.y+=.88+1.12*meadow;
+    }
     if(!first&&Math.abs(target.x-keep.x)<15&&Math.abs(target.z-keep.z)<15){
+      if(target.y<keep.y+3&&Math.abs(target.x-keep.x)<6.3&&target.z<keep.z+12){
+        eye.set(target.x,target.y+2.35,target.z+4.2);
+        aim.set(target.x,target.y+1.24,target.z);
+      }
       for(let step=1;step<=20;step++){
         const t=step/20,x=T.MathUtils.lerp(aim.x,eye.x,t),y=T.MathUtils.lerp(aim.y,eye.y,t),z=T.MathUtils.lerp(aim.z,eye.z,t);
         const deck=castleFloor(x,z,y);
@@ -449,11 +527,12 @@ function frame(now){
   }
   if((activities.mode==='animal'||activities.mode==='helicopter')&&!first){
     const a=activities.heading,p=pilot.player.position;
-    const back=activities.mount?.kind==='Eagle'?7:3.5;
+    const back=activities.mount?.kind==='Eagle'?7:activities.mount?.safari?5.6:3.5;
     const height=marineRides[activities.mount?.kind]?1.32:2.05;
-    eye.set(p.x+Math.sin(a)*back+Math.cos(a)*1.1,p.y+height,p.z+Math.cos(a)*back-Math.sin(a)*1.1);
+    const shoulder=activities.mount?.safari?2.9:1.1;
+    eye.set(p.x+Math.sin(a)*back+Math.cos(a)*shoulder,p.y+height,p.z+Math.cos(a)*back-Math.sin(a)*shoulder);
     eye.y=Math.max(eye.y,bed(eye.x,eye.z)+.78);
-    aim.copy(p);aim.y+=.43;
+    aim.copy(p);aim.y+=activities.mount?.kind==='Giraffe'?1.15:.43;
   }
   if(activities.mode==='glide'){
     const heading=activities.heading,p=pilot.player.position;
@@ -488,11 +567,24 @@ function frame(now){
     }
     if(!clear){eye.lerp(aim,.58);eye.y+=1;}
   }
+  if(underground&&!first){
+    const pos=pilot.player.position;
+    eye.set(pos.x,keep.y-.7,pos.z+.78);
+    aim.set(pos.x,keep.y-4.55,pos.z);
+    castleCameraBlocked=true;
+  }
   highland.suit.visible=activities.mode==='glide'&&!first;
   if(first||castleCameraBlocked||framingFeed||time<.12||camera.position.distanceToSquared(eye)>1600)camera.position.copy(eye);else camera.position.lerp(eye,1-Math.exp(-dt*7));
   camera.lookAt(aim);
   const under=camera.position.y<wave(camera.position.x,camera.position.z,time)-.05;
-  sky.setHex(under?0x64c3bc:times[day].sky);scene.fog.color.copy(sky);scene.fog.density=under?.034:.005;
+  sky.setHex(under?0x64c3bc:times[day].sky);scene.fog.color.copy(sky);scene.fog.density=under?.034:world.mist;
+  deep.update(time,dt,pilot.aboard?p:pilot.player.position);
+  if(under&&camera.position.y<-3){
+    const depth=T.MathUtils.smoothstep(-camera.position.y,3,18);
+    sky.lerp(deepBlue,depth);scene.fog.color.copy(sky);scene.fog.density+=.025*depth;
+  }
+  weather(time,camera.position,under||underground||pilot.indoors||first&&pilot.aboard||
+    Math.abs(camera.position.x-keep.x)<6&&camera.position.z<keep.z-3&&camera.position.z>keep.z-9&&camera.position.y<keep.y+4);
   ocean(time,p,speed,heading,lightDir,times[day].water,under);
   if(time-lastHUD>.12){lastHUD=time;updateHUD();}
   harbor.update(dt,time);

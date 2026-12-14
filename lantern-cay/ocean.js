@@ -1,3 +1,4 @@
+import {world} from './world-seed.js';
 import * as T from 'three';
 import {Reflector} from 'three/addons/objects/Reflector.js';
 import {bed,islands} from './world.js';
@@ -7,6 +8,10 @@ const bands=[[.17,18,.44,.8],[.095,10,.79,2.9],[.057,6.8,-.26,4.5],
   [.036,4.2,.63,1.4],[.021,2.65,1.1,3.2],[.012,1.65,.19,5.4]];
 const waves=bands.map(([height,length,angle,phase])=>{
   const k=2*Math.PI/length;
+  if(!world.classic){
+    angle+=world.wind-1.78;
+    height*=world.weather==='Showers'?1.13:world.theme==='T'?.82:1;
+  }
   return {height,x:k*Math.cos(angle),z:k*Math.sin(angle),omega:Math.sqrt(9.81*k),phase};
 });
 export function wave(x,z,t){
@@ -40,7 +45,7 @@ export function makeOcean(scene){
   }
   geo.setAttribute('waterDepth',new T.BufferAttribute(depth,1));
   geo.setAttribute('offshoreFactor',new T.BufferAttribute(offshore,1));
-  const u={time:{value:0},sun:{value:new T.Vector3()},surfaceTint:{value:new T.Color('#008c85')},
+  const u={time:{value:0},sun:{value:new T.Vector3()},surfaceTint:{value:new T.Color(({T:'#00a7a0',F:'#287da3',W:'#008b75',P:'#13828a'})[world.theme]||'#008c85')},
     deepTint:{value:new T.Color('#073a75')},trail:{value:Array.from({length:14},()=>new T.Vector3(1e4,1e4,0))},
     bow:{value:new T.Vector4()},day:{value:1},submerged:{value:0}};
   const resolution=matchMedia('(pointer:coarse)').matches?384:768;

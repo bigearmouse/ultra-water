@@ -1,17 +1,29 @@
+import {world,mountainY} from '../world-seed.js';
 import heights from './assets/heights.json' with {type:'json'};
 import castle from './assets/castle.json' with {type:'json'};
 
+if(!world.classic)heights.forEach((row,j)=>row.forEach((h,i)=>{
+  row[i]=100*mountainY(i-96,j-80,h*.01,world);
+}));
 export const island={x:131,z:-8,rx:78,rz:64};
 export const airfield={x:83,y:2.4,z:-8};
 export const keep={x:135,y:7,z:15};
 export const beach={x:53,z:-8};
 export const fruitTree={x:106,z:-23};
-export const gate={open:false};
+export const gate={open:false,angle:0};
+export const hall={open:false,angle:0};
+function hitsLeaf(x,z,angle,length,pad){
+  const c=Math.cos(angle),s=Math.sin(angle);
+  const along=Math.max(0,Math.min(length,x*c+z*s));
+  return Math.hypot(x-along*c,z-along*s)<.3+pad;
+}
 const trunks=new Map();
 const trailObstacles=[];
 export function registerTrailObstacle(x,y,z,width,depth,height,heading){
   trailObstacles.push({x,z,width,depth,top:y+height,c:Math.cos(heading),s:Math.sin(heading)});
 }
+// Low trail props contact the hooves, not the full nose-to-tail footprint.
+export const hoofPadding=.74;
 export function trailObstacleTop(x,z,padding=.13){
   let top=-Infinity;
   for(const o of trailObstacles){
@@ -70,16 +82,20 @@ export function castleFloor(x,z,feet){
   return keep.y+y;
 }
 
-export function highlandBlocked(x,z,feet,pad=0,height=1.45){
-  if(feet<trailObstacleTop(x,z,.13+pad)-.025)return true;
+export function highlandBlocked(x,z,feet,pad=0,height=1.45,trailPadding=.13+pad){
+  if(feet<trailObstacleTop(x,z,trailPadding)-.025)return true;
   if(x>48&&hitsTree(x,z,feet,.14+pad))return true;
   if(Math.abs(x-airfield.x-6.8)<1.4+pad&&Math.abs(z-airfield.z+4)<1.4+pad)return true;
   const hx=x-airfield.x,hz=z-airfield.z;
   if(hz>8.8-pad&&hz<15.2+pad&&(Math.abs(hx-4.1)<.4+pad||Math.abs(hx-9.3)<.4+pad||hz>14.6-pad&&hx>4-pad&&hx<9.4+pad))return true;
   x-=keep.x;z-=keep.z;
   if(Math.abs(x)>13+pad||Math.abs(z)>13+pad)return false;
-  if(Math.abs(x)<2+pad&&Math.abs(z-9)<.35+pad&&!gate.open&&feet<keep.y+3.4)return true;
-  if(gate.open&&Math.abs(x+1.95)<.24+pad&&z>=9-pad&&z<=12.9+pad&&feet<keep.y+3.2)return true;
+  if(feet<keep.y+3.74){
+    if(feet<keep.y+3.15&&hitsLeaf(x+1.95,z-9,gate.angle,3.9,pad))return true;
+    if(Math.abs(z+3.3)<.35+pad&&Math.abs(x)>2.35-pad&&Math.abs(x)<6+pad)return true;
+    if(hitsLeaf(2.35-Math.abs(x),-3.3-z,hall.angle,2.35,pad))return true;
+    if(Math.abs(x)<.94+pad&&Math.abs(z+7.1)<.73+pad)return true;
+  }
   for(const [cx,start,w,length,base,rise] of castle.stairs){
     const t=(start-z)/length;
     if(Math.abs(x-cx)<w/2+pad&&t>=0&&t<=1&&feet+height>keep.y+base&&feet<keep.y+base+t*rise-.48)return true;
