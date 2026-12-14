@@ -11,6 +11,7 @@ import {bed} from './world.js';
 import {courses,rides,grid} from './regatta.js';
 
 import {setupInvites} from './invites.js';
+import {desktop} from './hosting.js';
 import {crewColors as colors,choices,appearanceKeys} from './crew-profile.js';
 import {sculpture} from './world.js';
 const el=id=>document.getElementById(id);
@@ -79,6 +80,7 @@ function profileForm(){
   scene.add(line);line.visible=false;
   function info(message){el('crew-status').textContent=message;}
   function renderLobby(){
+    if(desktop)el('practice').hidden=!!session;
     el('wardrobe').hidden=!!session;
     el('join-harbor').hidden=!!session;el('leave-harbor').hidden=!session;
     const me=players.find(p=>p.id===session?.id);
@@ -160,14 +162,32 @@ function profileForm(){
       moving:activities.animalSequence?activities.animalSequence.stage==='walk':activities.mode==='animal'?activities.rideMoving:pilot.walking};
   }
   let queued=null;
-  async function request(op){
+  let endpoint='/api/harbor';
+  if(desktop){
+    const practice=document.createElement('button');
+    practice.id='practice';
+    practice.textContent='Practice offline';
+    practice.onclick=()=>request('join',true);
+    el('join-harbor').after(practice);
+    el('join-harbor').textContent='Join online';
+  }
+  async function request(op,practice=false){
     if(op==='ready'&&!players.find(p=>p.id===session?.id)?.ready&&!activities.raceReady(ride.value)){info('Loading your race mount. Try again in a moment.');return;}
-    if(busy){if(op!=='sync')queued=op;return;}
+    if(busy){if(op!=='sync'&&op!=='join')queued=op;return;}
     if(!session&&op!=='join')return;
     busy=true;
     try{
-      const res=await fetch('/api/harbor',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({world:world.code,op,...session,activity:activity.value,type:type.value,ride:ride.value,profile:op==='join'?readProfile():undefined,state:state(),raceId:gridId}),signal:AbortSignal.timeout(4500)});
+      if(op==='join'){
+        endpoint=desktop&&!practice?'/api/online':'/api/harbor';
+        if(desktop){
+          el('practice').disabled=true;
+          el('invites').hidden=practice;
+        }
+        el('join-harbor').disabled=true;
+        info('Connecting to the shared harbor… The first visit can take a minute.');
+      }
+      const res=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({world:world.code,op,...session,activity:activity.value,type:type.value,ride:ride.value,profile:op==='join'?readProfile():undefined,state:state(),raceId:gridId}),signal:AbortSignal.timeout(op==='join'?90000:6000)});
       if(res.status===401){reset();throw Error('Session ended. Join again.');}
       if(!res.headers.get('content-type')?.includes('application/json'))throw Error('Open the multiplayer Wi-Fi link to join.');
       const data=await res.json();if(!res.ok)throw Error(data.error||'Connection failed');
@@ -176,12 +196,20 @@ function profileForm(){
         pilot.dress(profile);removeMyRig?.();removeMyRig=outfitBoat(boat,profile);launchAt(data.spawn);}
       accept(data);
     }catch(e){info(e.message);next=performance.now()+1000;}
-    finally{busy=false;if(queued){const cmd=queued;queued=null;request(cmd);}}
+    finally{
+      busy=false;
+      el('join-harbor').disabled=false;
+      if(desktop){
+        el('practice').disabled=false;
+        if(!session)el('invites').hidden=false;
+      }
+      if(queued){const cmd=queued;queued=null;request(cmd);}
+    }
   }
   el('crew').onclick=()=>{el('lobby').hidden=!el('lobby').hidden;el('crew').setAttribute('aria-expanded',String(!el('lobby').hidden));el('map').hidden=true;};
   setupInvites(el);
   for(const [id,op] of [['join-harbor','join'],['ready-race','ready'],['start-race','start'],['leave-harbor','leave']])el(id).onclick=()=>request(op);
-  window.addEventListener('pagehide',()=>{if(session)navigator.sendBeacon('/api/harbor',JSON.stringify({world:world.code,...session,op:'leave'}));});
+  window.addEventListener('pagehide',()=>{if(session)navigator.sendBeacon(endpoint,JSON.stringify({world:world.code,...session,op:'leave'}));});
   function raceHUD(now){
     const active=!!racer&&race.done===null&&racer.finish===null;
     const course=courses[race?.type];

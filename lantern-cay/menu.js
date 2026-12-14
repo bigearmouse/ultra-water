@@ -1,8 +1,9 @@
 import {worldPicker} from './world-picker.js';
 import {world} from './world-seed.js';
+import {desktop} from './hosting.js';
+import {relics} from './highland/cellar.js';
 import crest from './cay.svg?url';
 export function gameMenu(clearInput){
-  const desktop=new URLSearchParams(location.search).has('desktop')&&location.host==='127.0.0.1:52187';
   const menu=document.createElement('dialog');
   menu.id='voyage';menu.setAttribute('aria-labelledby','game-title');
   menu.innerHTML=`
@@ -10,6 +11,14 @@ export function gameMenu(clearInput){
     <h2 id="game-title"><em>Max’s</em> Wonder Cay</h2>
     <p id="voyage-note"></p>
     <button id="continue" autofocus></button>
+    <details id="journal">
+      <summary id="journal-title">Expedition journal</summary>
+      <p id="journal-progress"></p>
+      <progress id="treasure-progress" max="8" aria-label="Treasures recovered"></progress>
+      <p id="journal-goal"></p>
+      <p>Treasures save automatically on this device for each world. Returning to the pier resets your position, boat and carried items.</p>
+      <button id="rescue">Return to the pier</button>
+    </details>
     <details><summary>Settings</summary>
       <label>Volume <input type="range" min="0" max="100" id="volume"></label>
       <label>Mouse sensitivity <input type="range" min="20" max="200" id="sensitivity"></label>
@@ -63,7 +72,14 @@ export function gameMenu(clearInput){
   document.addEventListener('fullscreenchange',()=>el('screen').textContent=document.fullscreenElement?'Windowed mode':'Fullscreen');
   el('quit').hidden=!desktop;
   el('quit').onclick=()=>window.close();
-  if(desktop)el('crew-status').textContent='Local harbor · Explore or race solo. For shared play open the same web game link in your browsers.';
+  if(desktop)el('crew-status').textContent='Join online to share your nickname, outfit and position with other players in this world. Choose practice for solo races.';
+  el('rescue').onclick=()=>{
+    const url=new URL(location.href);
+    url.searchParams.delete('start');
+    url.searchParams.delete('invite');
+    url.searchParams.set('world',world.code);
+    location.replace(url.href);
+  };
   const solo=()=>!el('join-harbor').hidden;
   function open(){
     if(menu.open)return;
@@ -73,6 +89,15 @@ export function gameMenu(clearInput){
     el('edition').textContent=first?world.title:solo()?'Paused':'Shared harbor';
     el('voyage-note').textContent=first?'Sail the seas. Ride the wild. Touch the sky.':solo()?'Your voyage is paused.':'The world and race clock keep running.';
     el('continue').textContent=first?(world.classic?'Begin voyage':'Continue · '+world.code):'Resume';
+    const wreck=world.finds.filter((_,i)=>localStorage.getItem(world.key+i)==='yes').length;
+    const castle=relics.filter(r=>r.found).length;
+    el('journal-title').textContent='Expedition journal · '+(wreck+castle)+'/8';
+    el('journal-progress').textContent='Starfall wreck '+wreck+'/5 · Highland Castle '+castle+'/3';
+    el('treasure-progress').value=wreck+castle;
+    el('journal-goal').textContent=wreck<5?'Track Starfall on the chart. Swim to the red buoy and dive to find the wreck.':
+      castle<3?'Search beneath the castle throne. Gold markings reveal secret passages.':
+      'All eight treasures recovered! Create a new world to hunt another collection.';
+    el('rescue').hidden=first||!solo();
     document.body.classList.add('in-menu');
     menu.showModal();
   }

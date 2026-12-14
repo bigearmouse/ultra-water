@@ -1,4 +1,5 @@
 import {crewLink} from './invites.js';
+import {relics} from './highland/cellar.js';
 import {world,normalize,generate,themes} from './world-seed.js';
 
 export function worldPicker(menu,desktop){
@@ -35,7 +36,8 @@ export function worldPicker(menu,desktop){
     for(const code of codes){
       const layout=generate(code);
       const found=layout.finds.filter((_,i)=>localStorage.getItem(layout.key+i)==='yes').length;
-      select.add(new Option((layout.classic?'Classic World':code)+' · '+found+'/5',code));
+      const castle=relics.filter(r=>localStorage.getItem('cay-castle-v1/'+code+'/'+r.name)==='1').length;
+      select.add(new Option((layout.classic?'Classic World':code)+' · '+(found+castle)+'/8',code));
     }
   }
   panel.ontoggle=()=>{if(panel.open)refresh();};
@@ -54,7 +56,7 @@ export function worldPicker(menu,desktop){
   };
   el('seed-form').onsubmit=e=>{e.preventDefault();load(normalize(el('seed').value));};
   el('load-world').onclick=()=>load(el('saved-world').value);
-  const local=desktop||['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+  const local=!desktop&&['localhost','127.0.0.1','[::1]'].includes(location.hostname);
   el('share-world').textContent=local?'Copy seed':'Copy crew link';
   el('share-world').onclick=async()=>{
     const value=local?world.code:crewLink();

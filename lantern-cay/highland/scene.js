@@ -166,16 +166,21 @@ export function makeHighland(scene){
         oval(0xffdb6e,x,y+.038,z,.062,.038,.062);
       }
     },true);
-    for(const {x,z,heading,treeSize} of nests){
-      for(let i=0;i<6;i++){
-        const angle=heading+i*Math.PI/3,radius=Math.max(1.5,1.46*treeSize);
+    for(const {x,z,heading} of nests){
+      // Try opposite sides first, then rotate around obstacles and nearby trees.
+      let planted=0;
+      for(let i=0;i<16&&planted<2;i++){
+        const angle=heading+(i%2)*Math.PI+Math.floor(i/2)*Math.PI/8;
+        const radius=3.6;
         const px=x+Math.cos(angle)*radius,pz=z+Math.sin(angle)*radius,y=highlandBed(px,pz);
-        if(y<2.7||highlandBlocked(px,pz,y))continue;
+        if(y<2.7||highlandBlocked(px,pz,y)||nearestTree(px,pz,2.5))continue;
+        if(flowers.some(f=>f.nestFlower&&Math.hypot(f.plant.position.x-px,f.plant.position.z-pz)<3))continue;
         const cluster=nestFlowers.clone();
         cluster.position.set(px,y,pz);
         cluster.rotation.y=angle;
         scene.add(cluster);
         flowers.push({plant:cluster,regrow:0,nestFlower:true});
+        planted++;
       }
     }
     const mushroom=source.getObjectByName('Mushrooms'),transform=new T.Object3D();

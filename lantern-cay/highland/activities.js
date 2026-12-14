@@ -54,12 +54,12 @@ export function islandActivities(assets,reef,splash,fishing){
       if(near(p,{...keep,z:keep.z+9},4.3)&&(!gate.open||Math.abs(dz-9)>.55))return gate.open?'Close castle gate':'Open castle gate';
       if(near(p,{...keep,z:keep.z-3.3},3.2)&&(!hall.open||Math.abs(dz+3.3)>.55))return hall.open?'Close great hall doors':'Open great hall doors';
     }
-    if(!nestFlower&&assets.nearbyFlower(p,true))return 'Pick nest flower';
     const climbTree=nearestTree(p.x,p.z,2.05);
-    if(assets.nearbyMushroom(p)&&!climbTree)return 'Eat poisonous mushroom';
+    if(climbTree)return 'Climb tree';
+    if(!nestFlower&&assets.nearbyFlower(p,true))return 'Pick nest flower';
+    if(assets.nearbyMushroom(p))return 'Eat poisonous mushroom';
     if(assets.ready&&canGlide(p))return 'Launch wingsuit';
     const animal=assets.nearbyMount(p,catchTime>0);
-    if(climbTree&&animal?.kind==='Wolf')return 'Climb tree';
     if(animal?.safari){
       const kind=animal.kind.toLowerCase();
       return nestFlower&&!animal.rest?'Offer nest flower to '+kind:(animal.rest?'Ride ':'Catch ')+kind;
@@ -70,7 +70,6 @@ export function islandActivities(assets,reef,splash,fishing){
     if(flowers<5&&assets.nearbyFlower(p))return 'Pick wildflower';
     if(animal)return animal.kind==='Wolf'&&!assets.isFollowingWolf(animal)?'Catch wolf':'Ride '+animal.kind.toLowerCase();
     if(fishing?.near(p))return 'Cast fishing line';
-    if(climbTree)return 'Climb tree';
     if(!assets.ready)return '';
     if(near(p,plane.position,3.8))return 'Board airplane';
     if(near(p,board.position,4.5))return 'Ride surfboard';
