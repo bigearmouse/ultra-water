@@ -32,7 +32,7 @@ export function islandActivities(assets,reef,splash,fishing){
     if(mode==='surf')return 'Step off board';
     if(mode==='climb'){
       if(dropping)return '';
-      const eagle=atPerch&&assets.nearbyEagle(p);
+      const eagle=atPerch&&assets.eagleAtPerch(tree);
       if(eagle){
         if(eagle===luredEagle)return p.distanceTo(eagle.model.position)<.55?'Catch eagle':'';
         return fish>0?'Offer fish to eagle':'';
@@ -125,13 +125,13 @@ export function islandActivities(assets,reef,splash,fishing){
       marineDepth=clamp(-mount.model.position.y,marineRides[mount.kind].depth,4.8);
     }
     else if(action==='Offer fish to eagle'){
-      const eagle=assets.nearbyEagle(p);
+      const eagle=assets.eagleAtPerch(tree);
       if(!eagle||fish<=0)return false;
       fish--;
       luredEagle=eagle;
       eagle.lured=true;
     }else if(action==='Catch eagle'){
-      mount=assets.nearbyEagle(p);
+      mount=assets.eagleAtPerch(tree);
       if(!mount||mount!==luredEagle){mount=null;return false;}
       luredEagle=null;
       mount.mounted=true;mode='animal';heading=mount.model.rotation.y;
@@ -368,12 +368,13 @@ export function islandActivities(assets,reef,splash,fishing){
       const progress=(next-start)/tree.height;
       atPerch=tree.perch&&progress>=.999&&!dropping;
       if(!atPerch&&luredEagle){luredEagle.lured=false;luredEagle=null;}
-      const eagle=atPerch&&assets.nearbyEagle(p);
+      const eagle=atPerch&&assets.eagleAtPerch(tree);
       nestWarning=eagle&&eagle!==luredEagle&&fish===0?nestWarning+dt:0;
       if(nestWarning>.65){
-        knockedOff=true;dropping=2;atPerch=false;
+        eagle.kickTime=.45;
+        knockedOff=true;dropping=3.5;atPerch=false;
       }
-      const gap=knockedOff?Math.min(tree.r+.85,dropping*.37):tree.perch?MathUtils.lerp(tree.r+.22,0,MathUtils.smoothstep(progress,.17,1)):tree.r+.22;
+      const gap=knockedOff?Math.min(tree.r+1.2,dropping*.4):tree.perch?MathUtils.lerp(tree.r+.22,0,MathUtils.smoothstep(progress,.17,1)):tree.r+.22;
       p.x=tree.x-Math.sin(climbYaw)*gap;p.z=tree.z-Math.cos(climbYaw)*gap;
       if((dropping||input.forward<0)&&p.y<=start){mode='';p.copy(treeBase);}
       return;

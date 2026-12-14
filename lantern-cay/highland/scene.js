@@ -79,7 +79,7 @@ export function makeHighland(scene){
           const nest=source.getObjectByName('EagleNest').clone();
           nest.position.set(x,y+top-.14,z);nest.rotation.y=temp.rotation.y;
           nest.scale.setScalar(Math.max(.89,size*.83));scene.add(nest);
-          nests.push({x,y:y+top+.09,z,heading:temp.rotation.y,treeSize:size});
+          nests.push({x,y:y+top+.09,z,heading:temp.rotation.y,treeSize:size,perch});
         }
       }
     }
@@ -413,8 +413,8 @@ export function makeHighland(scene){
     if(!pace)a.angle=facing;
     a.model.rotation.y=a.angle+Math.PI;animateAnimal(a,pace,dt);
   }
-  function nearbyEagle(p){
-    return eagles.find(a=>!a.mounted&&!a.returning&&Math.abs(p.y-a.nest.y)<.65&&Math.hypot(p.x-a.nest.x,p.z-a.nest.z)<1.15);
+  function eagleAtPerch(perch){
+    return eagles.find(a=>a.nest.perch===perch&&!a.mounted&&!a.returning);
   }
   function releaseEagle(a){a.mounted=false;a.lured=false;a.returning=5;a.model.visible=false;}
   function animateAnimal(a,speed,dt,air=0){
@@ -440,7 +440,7 @@ export function makeHighland(scene){
     fruitAt,pickFruit,drawFruit,bearForOffer,offerFruit,canFeedBear,feedBear,
     bearApproaching:()=>critters.some(a=>a.kind==='Bear'&&a.called>0),
     bearFollowing:()=>critters.some(a=>a.kind==='Bear'&&a.fed>0&&!a.mounted),
-    nearbyEagle,releaseEagle,animateAnimal,animalModel:kind=>kind==='Zebra'||kind==='Giraffe'?updateSafari?.remote(kind):animalTypes.get(kind)?.clone(),get ready(){return ready;},update(p,dt,playerOnWater=false){
+    eagleAtPerch,releaseEagle,animateAnimal,animalModel:kind=>kind==='Zebra'||kind==='Giraffe'?updateSafari?.remote(kind):animalTypes.get(kind)?.clone(),get ready(){return ready;},update(p,dt,playerOnWater=false){
     wolfWaiting=playerOnWater;
     if(!started&&Math.hypot(p.x-island.x,p.z-island.z)<230){started=true;load().catch(console.error);}
     for(const m of mushrooms){
@@ -467,9 +467,15 @@ export function makeHighland(scene){
         a.model.position.set(a.nest.x+.82,a.nest.y,a.nest.z+.12);a.model.rotation.y=a.nest.heading;a.model.rotation.z=0;
         a.grounded=true;a.model.visible=true;
       }
-      const targetX=a.nest.x+(a.lured?.34:.82);
+      const kick=a.kickTime??0;
+      a.kickTime=Math.max(0,kick-dt);
+      const strike=Math.sin(Math.PI*kick/.45);
+      const targetX=a.nest.x+(a.lured?.34:.82)-strike*.78;
       a.model.position.x=T.MathUtils.damp(a.model.position.x,targetX,4,dt);
-      animateAnimal(a,0,dt);
+      a.model.position.y=a.nest.y+strike*.26;
+      a.grounded=kick===0;
+      animateAnimal(a,kick>0?2:0,dt);
+      if(kick>0&&a.feet)a.feet.rotation.x=strike*.95;
     }
     updateSafari?.(p,dt);
     for(const a of critters){
