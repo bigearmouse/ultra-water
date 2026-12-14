@@ -345,6 +345,7 @@ function updateHUD(){
     }
     if(highland.deerApproaching())el('destination').textContent='Deer approaching';
     if(highland.wolfFollowing)el('destination').textContent='Wolf following';
+    if(highland.wolfWaiting)el('destination').textContent='Wolf waiting ashore';
     if(highland.bearApproaching())el('destination').textContent='Bear approaching';
     if(highland.bearFollowing())el('destination').textContent='Bear following';
     if(activities.fishingNotice)el('destination').textContent=activities.fishingNotice;
@@ -412,7 +413,8 @@ function frame(now){
   const atSurface=pilot.diveDepth===0;
   const sprint=Boolean(has('ShiftLeft','ShiftRight'));
   activities.sprinting(sprint&&!activities.mode&&!pilot.aboard&&!pilot.swimming&&!pilot.indoors&&Math.hypot(forward,left)>.25,dt);
-  highland.update(pilot.aboard?boat.position:pilot.player.position,dt);
+  const playerOnWater=pilot.aboard||pilot.swimming||activities.mode==='surf'||Boolean(marineRides[activities.mount?.kind]);
+  highland.update(pilot.aboard?boat.position:pilot.player.position,dt,playerOnWater);
   const onFoot=!pilot.aboard&&!pilot.indoors&&!pilot.swimming&&!pilot.transferLabel;
   activities.updateFishing(pilot.player,dt,!activities.mode&&onFoot);
   const beforeFeeding=activities.mode;

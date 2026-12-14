@@ -14,6 +14,7 @@ import vehicles from './assets/vehicles.glb?url';
 import flora from './assets/flora.glb?url';
 import fauna from './assets/fauna.glb?url';
 import {decorateCastle} from './castle.js';
+import {sculpture} from '../world.js';
 import {airfield,beach,fruitTree,gate,hall,highlandBed,island,keep,registerTree,nearestTree,highlandBlocked,registerTrailObstacle} from './ground.js';
 
 const loader=new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath(DRACO_GLTF_CONFIG).setWorkerLimit(2));
@@ -24,6 +25,7 @@ export function makeHighland(scene){
   board.position.set(beach.x,Math.max(.06,highlandBed(beach.x,beach.z)),beach.z);
   scene.add(plane,board,suit);
   let seed=world.classic?8217:hash(world.code+'/forest'),door,started=false,ready=false,wolfCompanion,fruitInHand;
+  let wolfWaiting=false;
   const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   const critters=[],trees=[],eagles=[],nests=[],flowers=[],fruit=new Map(),nodes={};
   const collisions=groundAnimalCollisions(critters);
@@ -151,16 +153,40 @@ export function makeHighland(scene){
       plant.scale.setScalar(1.27+random()*.29);scene.add(plant);
       flowers.push({plant,regrow:0});
     }
+    const nestFlowers=sculpture(({rod,oval})=>{
+      const colors=[0x8c58e0,0x53e4e1,0xfca6d7];
+      for(let i=0;i<5;i++){
+        const a=i*2.4,x=.43*Math.cos(a),z=.43*Math.sin(a),y=.32+i*.045;
+        rod([x*.65,0,z*.65],[x,y,z],.026,.014,0x407c45);
+        oval(0x59a160,x+.09,y*.5,z,.13,.024,.047,0,0,.38);
+        for(let j=0;j<6;j++){
+          const angle=j*Math.PI/3;
+          oval(colors[i%3],x+.115*Math.cos(angle),y,z+.115*Math.sin(angle),.102,.036,.054,0,-angle);
+        }
+        oval(0xffdb6e,x,y+.038,z,.062,.038,.062);
+      }
+    },true);
+    for(const {x,z,heading,treeSize} of nests){
+      for(let i=0;i<6;i++){
+        const angle=heading+i*Math.PI/3,radius=Math.max(1.5,1.46*treeSize);
+        const px=x+Math.cos(angle)*radius,pz=z+Math.sin(angle)*radius,y=highlandBed(px,pz);
+        if(y<2.7||highlandBlocked(px,pz,y))continue;
+        const cluster=nestFlowers.clone();
+        cluster.position.set(px,y,pz);
+        cluster.rotation.y=angle;
+        scene.add(cluster);
+      }
+    }
     const mushroom=source.getObjectByName('Mushrooms'),transform=new T.Object3D();
     const patches=new Map();
     const sites=nests.flatMap(({x,z,heading,treeSize})=>Array.from({length:5},(_,i)=>{
       const angle=heading+i*Math.PI*2/5;
-      const radius=1.54*treeSize+.23+(i%2)*.27;
+      const radius=Math.max(5.5,2*treeSize+3.4)+(i%2)*.85;
       return [x+Math.cos(angle)*radius,z+Math.sin(angle)*radius];
     }));
     for(const [x,z] of sites){
       const y=highlandBed(x,z);
-      if(y<2.7||highlandBlocked(x,z,y))continue;
+      if(y<2.7||nearestTree(x,z,3.4)||highlandBlocked(x,z,y))continue;
       const key=Math.floor(x/24)+','+Math.floor(z/24);
       const size=.64+random()*.58;
       transform.position.set(x,y,z);transform.rotation.y=random()*Math.PI*2;
@@ -390,7 +416,7 @@ export function makeHighland(scene){
   function nearbyEagle(p){
     return eagles.find(a=>!a.mounted&&!a.returning&&Math.abs(p.y-a.nest.y)<.65&&Math.hypot(p.x-a.nest.x,p.z-a.nest.z)<1.15);
   }
-  function releaseEagle(a){a.mounted=false;a.returning=5;a.model.visible=false;}
+  function releaseEagle(a){a.mounted=false;a.lured=false;a.returning=5;a.model.visible=false;}
   function animateAnimal(a,speed,dt,air=0){
     if(a.safari)return a.pose(a.phase,speed,true,dt,air);
     if(a.kind==='Wolf')return animateWolf(a.model,speed,dt,air);
@@ -408,12 +434,14 @@ export function makeHighland(scene){
     });
   }
   return {collisions,raceMount:kind=>[...critters,...eagles].find(a=>a.kind===kind),plane,board,suit,nodes,nearbyMount,lureWolf,tameWolf,isFollowingWolf:wolf=>wolf===wolfCompanion,
-    get wolfFollowing(){return Boolean(wolfCompanion&&!wolfCompanion.mounted);},
+    get wolfFollowing(){return Boolean(wolfCompanion&&!wolfCompanion.mounted&&!wolfWaiting);},
+    get wolfWaiting(){return Boolean(wolfCompanion&&!wolfCompanion.mounted&&wolfWaiting);},
     nearbyMushroom,eatMushroom,nearbyFlower,pickFlower,deerForOffer,offerFlower,deerApproaching:()=>critters.some(a=>a.kind==='Deer'&&a.called>0),
     fruitAt,pickFruit,drawFruit,bearForOffer,offerFruit,canFeedBear,feedBear,
     bearApproaching:()=>critters.some(a=>a.kind==='Bear'&&a.called>0),
     bearFollowing:()=>critters.some(a=>a.kind==='Bear'&&a.fed>0&&!a.mounted),
-    nearbyEagle,releaseEagle,animateAnimal,animalModel:kind=>kind==='Zebra'||kind==='Giraffe'?updateSafari?.remote(kind):animalTypes.get(kind)?.clone(),get ready(){return ready;},update(p,dt){
+    nearbyEagle,releaseEagle,animateAnimal,animalModel:kind=>kind==='Zebra'||kind==='Giraffe'?updateSafari?.remote(kind):animalTypes.get(kind)?.clone(),get ready(){return ready;},update(p,dt,playerOnWater=false){
+    wolfWaiting=playerOnWater;
     if(!started&&Math.hypot(p.x-island.x,p.z-island.z)<230){started=true;load().catch(console.error);}
     for(const m of mushrooms){
       if(!m.regrow)continue;
@@ -439,6 +467,8 @@ export function makeHighland(scene){
         a.model.position.set(a.nest.x+.82,a.nest.y,a.nest.z+.12);a.model.rotation.y=a.nest.heading;a.model.rotation.z=0;
         a.grounded=true;a.model.visible=true;
       }
+      const targetX=a.nest.x+(a.lured?.34:.82);
+      a.model.position.x=T.MathUtils.damp(a.model.position.x,targetX,4,dt);
       animateAnimal(a,0,dt);
     }
     updateSafari?.(p,dt);
@@ -447,7 +477,11 @@ export function makeHighland(scene){
       const pos=a.model.position,range=Math.hypot(p.x-pos.x,p.z-pos.z);
       a.model.visible=range<88;
       if(a.mounting){animateAnimal(a,0,dt);continue;}
-      if(a===wolfCompanion){updateFollowingWolf(a,p,dt);continue;}
+      if(a===wolfCompanion){
+        if(wolfWaiting)animateAnimal(a,0,dt);
+        else updateFollowingWolf(a,p,dt);
+        continue;
+      }
       if(!a.model.visible)continue;
       if(a.called||a.fed){updateLuredAnimal(a,p,dt);continue;}
       a.timer-=dt;

@@ -18,6 +18,7 @@ export function islandActivities(assets,reef,splash,fishing){
   let dolphinLift=null,dolphinJumpHeld=false;
   let eagleLaunching=false,eagleLift=0,flowers=0,fruit=0,catchTime=0;
   let fish=0,fishingNotice='',noticeTime=0;
+  let luredEagle=null,nestWarning=0,knockedOff=false;
   let animalSequence=null,bearOffer=null,harvest=null;
   let mushroomTime=0,rotorSpeed=0;
   const canGlide=p=>p.x>75&&p.y>=23&&bed(p.x,p.z)>=22;
@@ -30,8 +31,14 @@ export function islandActivities(assets,reef,splash,fishing){
     if(mode==='flight')return grounded&&speed<1?'Exit airplane':'';
     if(mode==='surf')return 'Step off board';
     if(mode==='climb'){
+      if(dropping)return '';
+      const eagle=atPerch&&assets.nearbyEagle(p);
+      if(eagle){
+        if(eagle===luredEagle)return p.distanceTo(eagle.model.position)<.55?'Catch eagle':'';
+        return fish>0?'Offer fish to eagle':'';
+      }
       if(atPerch&&fruit<3&&assets.fruitAt(tree))return 'Pick baobab fruit';
-      return atPerch&&assets.nearbyEagle(p)?'Catch eagle':'Drop from tree';
+      return 'Drop from tree';
     }
     if(mode==='animal')return (mount.kind==='Eagle'&&!mount.grounded||(mount.kind==='Wolf'||mount.safari)&&airborne||dolphinLift!==null)?'':'Dismount '+mount.kind.toLowerCase();
     if(mode==='glide')return '';
@@ -46,7 +53,7 @@ export function islandActivities(assets,reef,splash,fishing){
       if(near(p,{...keep,z:keep.z+9},4.3)&&(!gate.open||Math.abs(dz-9)>.55))return gate.open?'Close castle gate':'Open castle gate';
       if(near(p,{...keep,z:keep.z-3.3},3.2)&&(!hall.open||Math.abs(dz+3.3)>.55))return hall.open?'Close great hall doors':'Open great hall doors';
     }
-    if(assets.nearbyMushroom(p))return 'Eat poisonous mushroom';
+    if(assets.nearbyMushroom(p)&&!nearestTree(p.x,p.z,2.05))return 'Eat poisonous mushroom';
     if(assets.ready&&canGlide(p))return 'Launch wingsuit';
     const animal=assets.nearbyMount(p,catchTime>0);
     if(animal?.safari)return (animal.rest?'Ride ':'Catch ')+animal.kind.toLowerCase();
@@ -117,9 +124,16 @@ export function islandActivities(assets,reef,splash,fishing){
       mount.animal.mounted=true;mode='animal';heading=mount.model.rotation.y;speed=0;
       marineDepth=clamp(-mount.model.position.y,marineRides[mount.kind].depth,4.8);
     }
-    else if(action==='Catch eagle'){
+    else if(action==='Offer fish to eagle'){
+      const eagle=assets.nearbyEagle(p);
+      if(!eagle||fish<=0)return false;
+      fish--;
+      luredEagle=eagle;
+      eagle.lured=true;
+    }else if(action==='Catch eagle'){
       mount=assets.nearbyEagle(p);
-      if(!mount)return false;
+      if(!mount||mount!==luredEagle){mount=null;return false;}
+      luredEagle=null;
       mount.mounted=true;mode='animal';heading=mount.model.rotation.y;
       speed=0;bank=0;eagleLift=0;eagleLaunching=true;
     }else if(mode==='climb'){
@@ -158,6 +172,9 @@ export function islandActivities(assets,reef,splash,fishing){
     }else if(action==='Climb tree'){
       tree=nearestTree(p.x,p.z,2.05);
       treeBase.copy(p);mode='climb';phase=0;dropping=0;atPerch=false;
+      knockedOff=false;nestWarning=0;
+      if(luredEagle)luredEagle.lured=false;
+      luredEagle=null;
       climbYaw=Math.atan2(tree.x-p.x,tree.z-p.z);
       p.set(tree.x-Math.sin(climbYaw)*(tree.r+.22),bed(tree.x,tree.z),tree.z-Math.cos(climbYaw)*(tree.r+.22));
       player.rotation.y=climbYaw;
@@ -350,7 +367,13 @@ export function islandActivities(assets,reef,splash,fishing){
       p.y=next;
       const progress=(next-start)/tree.height;
       atPerch=tree.perch&&progress>=.999&&!dropping;
-      const gap=tree.perch?MathUtils.lerp(tree.r+.22,0,MathUtils.smoothstep(progress,.17,1)):tree.r+.22;
+      if(!atPerch&&luredEagle){luredEagle.lured=false;luredEagle=null;}
+      const eagle=atPerch&&assets.nearbyEagle(p);
+      nestWarning=eagle&&eagle!==luredEagle&&fish===0?nestWarning+dt:0;
+      if(nestWarning>.65){
+        knockedOff=true;dropping=2;atPerch=false;
+      }
+      const gap=knockedOff?Math.min(tree.r+.85,dropping*.37):tree.perch?MathUtils.lerp(tree.r+.22,0,MathUtils.smoothstep(progress,.17,1)):tree.r+.22;
       p.x=tree.x-Math.sin(climbYaw)*gap;p.z=tree.z-Math.cos(climbYaw)*gap;
       if((dropping||input.forward<0)&&p.y<=start){mode='';p.copy(treeBase);}
       return;
@@ -462,7 +485,7 @@ export function islandActivities(assets,reef,splash,fishing){
         return (animalSequence.stage==='feed'?'Feeding the ':'Getting on the ')+name;
       }
       if(mode==='animal')return dolphinLift!==null?'Dolphin jump':marineRides[mount.kind]?'Riding '+marineRides[mount.kind].label+' · '+marineDepth.toFixed(1)+' m':mount.kind==='Eagle'?(mount.grounded?'Eagle perched':'Flying eagle · '+Math.round(mount.model.position.y)+' m'):(mount.kind==='Wolf'||mount.safari)&&airborne?mount.kind+' jump':mount.kind==='Wolf'&&speed>8?'Wolf sprint · '+Math.round(speed*3.6)+' km/h':'Riding '+mount.kind.toLowerCase();
-      if(mode==='climb')return harvest?'Picking baobab fruit':dropping?'Dropping to the ground':atPerch?'On top of the baobab':'Climb to the top';
+      if(mode==='climb')return harvest?'Picking baobab fruit':knockedOff?'The eagle knocked you off':dropping?'Dropping to the ground':nestWarning?'The eagle wants a fish':atPerch?'On top of the baobab':'Climb to the top';
       if(mode==='glide')return Math.round(speed*3.6)+' km/h · Wingsuit';
       return mode==='surf'?'Surfing · steer along the break':(grounded?'Runway':'Flying')+' · '+Math.round(throttle*100)+'% throttle · '+Math.round(speed*3.6)+' km/h'+(grounded?'':' · '+Math.round(plane.position.y)+' m');},
     reset(){if(mode==='flight')park();if(marineRides[mount?.kind])releaseMarineRide();if(mount){if(mount.kind==='Eagle')assets.releaseEagle(mount);else mount.mounted=false;mount=null;}animalSequence?.release();animalSequence=null;harvest=null;bearOffer=null;fishing?.reset();suit.visible=false;mode='';}
